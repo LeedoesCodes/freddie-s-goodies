@@ -1,9 +1,10 @@
+// components/login-signup/Register.jsx
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-
-import Footer from "../UI/Footer";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
 import "../../styles/register.scss";
-import freddielogo from "../../assets/images/freddie-logo.png";
+import freddieLogo from "../../assets/images/freddie-logo.png";
 
 import { auth } from "../../Firebase/firebase";
 import { createUserWithEmailAndPassword, signOut } from "firebase/auth";
@@ -11,50 +12,54 @@ import { doc, setDoc } from "firebase/firestore";
 import { db } from "../../Firebase/firebase";
 
 export default function Register() {
-  const [email, set_email] = useState("");
-  const [password, set_password] = useState("");
-  const [confirmPassword, set_confirmPassword] = useState("");
-  const [displayName, set_displayName] = useState("");
-  const [passwordReveal, set_passwordReveal] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [passwordReveal, setPasswordReveal] = useState(false);
   const [prompt, setPrompt] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const getUserDisplayName = (user) => {
-    return user.displayName || user.email.split("@")[0] || "Unknown User";
+  // Back button handler
+  const handleBackToRoleSelection = () => {
+    navigate("/");
   };
-  function setPromptColor(msgType) {
-    const promptElement = document.querySelector(".prompt");
-    if (!promptElement) return;
 
-    if (msgType === "error") promptElement.style.color = "red";
-    else if (msgType === "success") promptElement.style.color = "green";
-    else promptElement.style.color = "black";
-  }
-
-  async function handle_submit(e) {
+  async function handleRegister(e) {
     e.preventDefault();
+    setPrompt("");
+    setLoading(true);
 
     if (!email || !password || !confirmPassword || !displayName.trim()) {
-      setPromptColor("error");
       setPrompt("Please fill in all fields.");
+      setLoading(false);
       return;
     }
 
     if (displayName.trim().length < 2) {
-      setPromptColor("error");
       setPrompt("Display name must be at least 2 characters long.");
+      setLoading(false);
       return;
     }
 
     if (password.length < 6) {
-      setPromptColor("error");
       setPrompt("Password must be at least 6 characters long.");
+      setLoading(false);
       return;
     }
 
     if (password !== confirmPassword) {
-      setPromptColor("error");
       setPrompt("Passwords do not match.");
+      setLoading(false);
+      return;
+    }
+
+    // Email validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setPrompt("Please enter a valid email address.");
+      setLoading(false);
       return;
     }
 
@@ -86,17 +91,22 @@ export default function Register() {
       });
     } catch (err) {
       console.error("Error:", err.message);
-      setPromptColor("error");
+
+      let errorMessage = "Registration failed. Please try again.";
 
       if (err.code === "auth/email-already-in-use") {
-        setPrompt("This email is already in use.");
+        errorMessage = "This email is already in use.";
       } else if (err.code === "auth/invalid-email") {
-        setPrompt("Invalid email format.");
+        errorMessage = "Invalid email format.";
       } else if (err.code === "auth/weak-password") {
-        setPrompt("Password is too weak (min 6 characters).");
-      } else {
-        setPrompt(err.message);
+        errorMessage = "Password is too weak (min 6 characters).";
+      } else if (err.code === "auth/network-request-failed") {
+        errorMessage = "Network error. Please check your connection.";
       }
+
+      setPrompt(errorMessage);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -104,53 +114,94 @@ export default function Register() {
     <div className="register-page">
       <div className="split-container">
         <div className="logo-side">
-          <img src={freddielogo} alt="Company Logo" className="company-logo" />
+          {/* Back Button */}
+          <button
+            className="back-button"
+            onClick={handleBackToRoleSelection}
+            aria-label="Go back to role selection"
+          >
+            <FontAwesomeIcon icon={faArrowLeft} />
+            <span>Back</span>
+          </button>
+          <img src={freddieLogo} alt="Company Logo" className="company-logo" />
         </div>
+
         <div className="form-side">
-          <form onSubmit={handle_submit}>
-            <h1>Register</h1>
+          <form onSubmit={handleRegister}>
+            <h1>Employee Registration</h1>
+
+            {/* Employee badge */}
+            <div className="employee-badge"></div>
 
             <input
               type="text"
               placeholder="Full Name"
               value={displayName}
-              onChange={(e) => set_displayName(e.target.value)}
+              onChange={(e) => setDisplayName(e.target.value)}
               maxLength={50}
+              required
+              disabled={loading}
             />
 
             <input
               type="email"
               placeholder="Email"
               value={email}
-              onChange={(e) => set_email(e.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              disabled={loading}
             />
             <input
               type={passwordReveal ? "text" : "password"}
               placeholder="Password"
               value={password}
-              onChange={(e) => set_password(e.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              disabled={loading}
             />
             <input
               type={passwordReveal ? "text" : "password"}
               placeholder="Confirm Password"
               value={confirmPassword}
-              onChange={(e) => set_confirmPassword(e.target.value)}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              disabled={loading}
             />
             <div className="show-password">
               <input
                 type="checkbox"
                 checked={passwordReveal}
-                onChange={() => set_passwordReveal(!passwordReveal)}
+                onChange={() => setPasswordReveal(!passwordReveal)}
+                disabled={loading}
               />
               <label>Show Password</label>
             </div>
-            <button type="submit" className="create-account-btn">
-              Create Account
+
+            <button
+              type="submit"
+              className="create-account-btn"
+              disabled={loading}
+            >
+              {loading ? "Creating Account..." : "Create Account"}
             </button>
-            <p className="login-redirect">
-              Already have an account? <Link to="/login">Login here</Link>
-            </p>
-            <p className="prompt">{prompt}</p>
+
+            <div className="employee-links">
+              <p className="login-redirect">
+                Already have an account? <Link to="/login">Login here</Link>
+              </p>
+            </div>
+
+            {prompt && (
+              <p
+                className={`prompt ${
+                  prompt.includes("created") ? "success" : "error"
+                }`}
+              >
+                {prompt}
+              </p>
+            )}
+
+            <div className="employee-footer"></div>
           </form>
         </div>
       </div>
