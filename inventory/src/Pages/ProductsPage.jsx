@@ -46,6 +46,9 @@ export default function ProductsPage() {
   const [selectedUnit, setSelectedUnit] = useState("");
   const [selectedPackagingType, setSelectedPackagingType] = useState("");
 
+  // NEW: State for Product Type Filter
+  const [selectedProductType, setSelectedProductType] = useState("");
+
   // Enhanced filtering states
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState("asc");
@@ -88,11 +91,11 @@ export default function ProductsPage() {
       setHighlightedProductId(highlightId);
       setSearchTerm("");
       setSelectedCategory("");
+      setSelectedProductType(""); // NEW: Reset on highlight
       setSelectedUnit("");
       setSelectedPackagingType("");
       setStockFilter("all");
 
-      // Clear the URL parameter after 5 seconds
       const timer = setTimeout(() => {
         console.log("🟢 HIGHLIGHT: Removing highlight after 5 seconds");
         searchParams.delete("highlight");
@@ -128,7 +131,6 @@ export default function ProductsPage() {
     }
   }, [products]);
 
-  // This useEffect will handle highlighting when products are loaded
   useEffect(() => {
     if (products.length > 0 && highlightedProductId) {
       console.log("🟢 PRODUCTS LOADED, APPLYING HIGHLIGHT FILTER");
@@ -171,6 +173,11 @@ export default function ProductsPage() {
         !searchTerm || p.name?.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesCategory =
         !selectedCategory || p.category === selectedCategory;
+
+      // NEW: Filter by Product Type
+      const matchesProductType =
+        !selectedProductType || p.productType === selectedProductType;
+
       const matchesUnit = !selectedUnit || (p.unit || "piece") === selectedUnit;
 
       const matchesPackagingType =
@@ -200,6 +207,7 @@ export default function ProductsPage() {
       const shouldInclude =
         matchesSearch &&
         matchesCategory &&
+        matchesProductType && // NEW: Add to check
         matchesUnit &&
         matchesPackagingType &&
         matchesStock &&
@@ -266,31 +274,17 @@ export default function ProductsPage() {
 
   // Handle search with unit and packaging type filter
   const handleSearch = (term, category, unit = "", packagingType = "") => {
-    console.log(
-      "🔍 SEARCH: Term:",
-      term,
-      "Category:",
-      category,
-      "Unit:",
-      unit,
-      "Packaging:",
-      packagingType
-    );
     setSearchTerm(term);
     setSelectedCategory(category);
     setSelectedUnit(unit);
     setSelectedPackagingType(packagingType);
   };
 
-  // Handle sort changes
   const handleSortChange = (field) => {
-    console.log("📊 SORT: Changing to", field);
     setSortBy(field);
   };
 
-  // Handle sort order changes
   const handleSortOrderChange = (order) => {
-    console.log("📊 SORT: Changing order to", order);
     setSortOrder(order);
   };
 
@@ -298,6 +292,7 @@ export default function ProductsPage() {
   const handleClearFilters = () => {
     setSearchTerm("");
     setSelectedCategory("");
+    setSelectedProductType(""); // NEW: Clear Product Type
     setSelectedUnit("");
     setSelectedPackagingType("");
     setStockFilter("all");
@@ -311,6 +306,7 @@ export default function ProductsPage() {
   }, [
     searchTerm,
     selectedCategory,
+    selectedProductType, // NEW: Dependency
     selectedUnit,
     selectedPackagingType,
     stockFilter,
@@ -394,6 +390,10 @@ export default function ProductsPage() {
         costPrice: productData.costPrice ? Number(productData.costPrice) : null,
         stock: Number(productData.stock),
         category: productData.category || "none",
+
+        // NEW: Save Product Type to Firestore
+        productType: productData.productType || "Others",
+
         barcode: productData.barcode || "",
         unit: productData.unit || "piece",
         imageUrl,
@@ -560,8 +560,29 @@ export default function ProductsPage() {
                   </select>
                 </div>
 
+                {/* NEW: Product Type Filter Dropdown */}
+                <div className="filter-group">
+                  <label>Type:</label>
+                  <select
+                    value={selectedProductType}
+                    onChange={(e) => setSelectedProductType(e.target.value)}
+                    className="control-select"
+                  >
+                    <option value="">All Types</option>
+                    <option value="Chocolate">Chocolates</option>
+                    <option value="Candy/Sugary">Candy/Sugary</option>
+                    <option value="Chips/Salty">Chips/Salty</option>
+                    <option value="Biscuits/Cookies">Biscuits</option>
+                    <option value="Beverage/Sweet">Beverages</option>
+                    <option value="Nuts/Seeds">Nuts/Seeds</option>
+                    <option value="Dessert">Dessert</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+
                 {(searchTerm ||
                   selectedCategory ||
+                  selectedProductType || // NEW: Show button if filter active
                   selectedUnit ||
                   selectedPackagingType ||
                   stockFilter !== "all") && (
@@ -590,6 +611,8 @@ export default function ProductsPage() {
                   <option value="price">Selling Price</option>
                   <option value="costPrice">Cost Price</option>
                   <option value="category">Category</option>
+                  <option value="productType">Type</option>{" "}
+                  {/* NEW: Sort by Type */}
                   <option value="unit">Unit</option>
                   <option value="packagingType">Packaging Type</option>
                   <option value="piecesPerPackage">Pieces per Package</option>
@@ -610,11 +633,13 @@ export default function ProductsPage() {
               <div className="products-count">
                 <span>{filteredProducts.length} products</span>
                 {(selectedCategory ||
+                  selectedProductType || // NEW: Display in active filter text
                   selectedUnit ||
                   selectedPackagingType ||
                   stockFilter !== "all") && (
                   <span className="filter-info">
                     {selectedCategory && ` • ${selectedCategory}`}
+                    {selectedProductType && ` • ${selectedProductType}`}
                     {selectedUnit && ` • ${selectedUnit}`}
                     {selectedPackagingType &&
                       ` • ${

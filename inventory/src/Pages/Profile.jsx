@@ -1,175 +1,248 @@
-// Pages/Profile.jsx - UPDATED WITH CUSTOMER INFO FOR ORDERS
 import React, { useState, useContext, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "../Firebase/firebase";
+import { useNavigate, useParams } from "react-router-dom";
+import { doc, getDoc, updateDoc, onSnapshot } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { db, storage } from "../Firebase/firebase";
 import avatar from "../assets/images/avatar-default.png";
 import "../styles/profile.scss";
 import ConfirmModal from "../components/UI/ConfirmModal.jsx";
 import { AuthContext } from "../context/AuthContext.jsx";
+import Sidebar from "../components/UI/Sidebar.jsx";
+import Header from "../components/UI/Headers.jsx";
+import { useSidebar } from "../context/SidebarContext.jsx";
+import UserAccountDeletion from "../components/UI/UserAccountDeletion.jsx";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faUser,
+  faUserPen,
+  faCamera,
+  faSave,
+  faTimes,
   faEnvelope,
   faPhone,
   faMapMarkerAlt,
-  faCalendar,
-  faSignOutAlt,
+  faArrowLeft,
+  faCheckCircle,
+  faTimesCircle,
   faSync,
-  faEdit,
-  faSave,
-  faTimes,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { user, logout, role } = useContext(AuthContext);
+  const { userId } = useParams();
+  const { user, logout, role, updateProfile } = useContext(AuthContext);
+  const { isCollapsed } = useSidebar();
   const [showConfirm, setShowConfirm] = useState(null);
-  const [userData, setUserData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [userData, setUserData] = useState(null);
+  const [targetUserRole, setTargetUserRole] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [editForm, setEditForm] = useState({
+    displayName: "",
+    email: "",
+    phone: "",
+    address: "",
+  });
 
-  // Customer info fields for orders
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerAddress, setCustomerAddress] = useState("");
-  const [orderNotes, setOrderNotes] = useState("");
-  const [deliveryMethod, setDeliveryMethod] = useState("pickup");
-
-  useEffect(() => {
-    const fetchUserData = async () => {
-      if (!user?.uid) {
-        navigate("/");
-        return;
-      }
-
-      try {
-        const userDoc = await getDoc(doc(db, "users", user.uid));
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          setUserData(data);
-
-          // Set customer info fields from user data
-          setCustomerName(data.displayName || user.displayName || "");
-          setCustomerEmail(data.email || user.email || "");
-          setCustomerPhone(data.phone || "");
-          setCustomerAddress(data.address || "");
-          setOrderNotes(data.orderNotes || "");
-          setDeliveryMethod(data.deliveryMethod || "pickup");
-        }
-      } catch (error) {
-        console.error("Error fetching user data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUserData();
-  }, [user?.uid, navigate]);
-
-  const handleLogoutClick = () => setShowConfirm("logout");
-  const confirmLogout = async () => {
-    await logout();
-    setShowConfirm(null);
-    navigate("/");
-  };
-
-  const toggleEditMode = () => {
-    setIsEditing(!isEditing);
-    if (saveSuccess) {
-      setSaveSuccess(false);
-    }
-  };
-
-  const saveCustomerInfo = async () => {
-    if (!user?.uid) return;
-
-    setIsSaving(true);
-    try {
-      const userRef = doc(db, "users", user.uid);
-      await updateDoc(userRef, {
-        // Keep existing data and update customer info
-        displayName: customerName.trim() || userData?.displayName,
-        phone: customerPhone.trim(),
-        address: customerAddress.trim(),
-        orderNotes: orderNotes.trim(),
-        deliveryMethod: deliveryMethod,
-        // Update the timestamp
-        updatedAt: new Date(),
-      });
-
-      // Update local userData
-      setUserData((prev) => ({
-        ...prev,
-        displayName: customerName.trim() || prev?.displayName,
-        phone: customerPhone.trim(),
-        address: customerAddress.trim(),
-        orderNotes: orderNotes.trim(),
-        deliveryMethod: deliveryMethod,
-      }));
-
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-      setIsEditing(false);
-    } catch (error) {
-      console.error("Error saving customer info:", error);
-      alert("Failed to save customer information. Please try again.");
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const cancelEdit = () => {
-    // Reset fields to original user data
-    if (userData) {
-      setCustomerName(userData.displayName || user.displayName || "");
-      setCustomerPhone(userData.phone || "");
-      setCustomerAddress(userData.address || "");
-      setOrderNotes(userData.orderNotes || "");
-      setDeliveryMethod(userData.deliveryMethod || "pickup");
-    }
-    setIsEditing(false);
-    setSaveSuccess(false);
-  };
-
-  const getRoleDisplayName = (role) => {
-    const roleMap = {
-      admin: "Administrator",
-      approved: "Employee",
-      customer: "Customer",
-      pending: "Pending Approval",
-      owner: "Owner",
-      employee: "Employee",
-      manager: "Manager",
-    };
-    return roleMap[role] || "User";
-  };
+  // Determine if we're viewing current user or another user
+  const isCurrentUser = !userId || userId === user?.uid;
+  const targetUserId = userId || user?.uid;
 
   // Check if user is a Google user
   const isGoogleUser = user?.providerData?.some(
     (provider) => provider.providerId === "google.com"
   );
 
-  // Check if user is a customer who needs order info
-  const isCustomer = role === "customer";
-
-  // Get the profile picture URL
+  // Get the profile picture URL - prioritize Google photoURL if available
   const getProfilePicture = () => {
-    if (isGoogleUser && user?.photoURL) {
+    // For current user who is Google user, use Google's photoURL from auth
+    if (isCurrentUser && isGoogleUser && user?.photoURL) {
       return user.photoURL;
     }
+    // For other cases, use Firestore photoURL or default avatar
     return userData?.photoURL || avatar;
+  };
+
+  // Real-time listener for user data
+  useEffect(() => {
+    if (!targetUserId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+
+    const unsubscribe = onSnapshot(
+      doc(db, "users", targetUserId),
+      (doc) => {
+        if (doc.exists()) {
+          const data = doc.data();
+          setUserData(data);
+          setTargetUserRole(data.role || "");
+          setEditForm({
+            displayName: data.displayName || "",
+            email: data.email || "",
+            phone: data.phone || "",
+            address: data.address || "",
+          });
+        } else {
+          console.error("User not found");
+          setUserData(null);
+        }
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Error in real-time listener:", error);
+        setLoading(false);
+      }
+    );
+
+    // Cleanup listener on component unmount
+    return () => unsubscribe();
+  }, [targetUserId]);
+
+  const handleImageUpload = async (event) => {
+    // Only allow image upload for current user who is NOT Google user
+    if (!isCurrentUser) {
+      alert("You can only update your own profile picture");
+      return;
+    }
+
+    // Prevent Google users from changing profile picture
+    if (isGoogleUser) {
+      return; // Simply return without showing alert - no camera icon will be shown
+    }
+
+    const file = event.target.files[0];
+    if (!file) return;
+
+    // Validate file type
+    if (!file.type.startsWith("image/")) {
+      alert("Please select a valid image file.");
+      return;
+    }
+
+    // Validate file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      alert("Please select an image smaller than 5MB.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      const storageRef = ref(storage, `profile-images/${user.uid}/avatar`);
+      await uploadBytes(storageRef, file);
+      const downloadURL = await getDownloadURL(storageRef);
+
+      // Update in Firestore
+      await updateDoc(doc(db, "users", user.uid), {
+        photoURL: downloadURL,
+        updatedAt: new Date(),
+      });
+
+      // Update in Auth context
+      await updateProfile({ photoURL: downloadURL });
+
+      alert("Profile picture updated successfully!");
+    } catch (error) {
+      console.error("Error uploading image:", error);
+      alert("Error uploading image. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    // Only allow editing for current user
+    if (!isCurrentUser) {
+      alert("You can only edit your own profile");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setSyncing(true);
+
+      await updateDoc(doc(db, "users", user.uid), {
+        displayName: editForm.displayName,
+        phone: editForm.phone,
+        address: editForm.address,
+        updatedAt: new Date(),
+      });
+
+      if (editForm.displayName !== user.displayName) {
+        await updateProfile({ displayName: editForm.displayName });
+      }
+
+      setIsEditing(false);
+      alert("Profile updated successfully!");
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      alert("Error updating profile. Please try again.");
+    } finally {
+      setSaving(false);
+      setSyncing(false);
+    }
+  };
+
+  const handleBackClick = () => {
+    navigate(-1);
+  };
+
+  const handleLogoutClick = () => setShowConfirm("logout");
+  const confirmLogout = () => {
+    logout();
+    setShowConfirm(null);
+    navigate("/login");
+  };
+
+  const getRoleDisplayName = (role) => {
+    const roleMap = {
+      admin: "Administrator",
+      owner: "Owner",
+      employee: "Employee",
+      manager: "Manager",
+      customer: "Customer",
+      approved: "Approved User",
+      pending: "Pending Approval",
+    };
+    return roleMap[role] || "User";
+  };
+
+  // Get status display information
+  const getStatusInfo = (status) => {
+    const statusMap = {
+      active: {
+        label: "Active",
+        class: "status-active",
+        icon: faCheckCircle,
+        color: "#10b981",
+      },
+      inactive: {
+        label: "Inactive",
+        class: "status-inactive",
+        icon: faTimesCircle,
+        color: "#ef4444",
+      },
+      pending: {
+        label: "Pending",
+        class: "status-pending",
+        icon: faSync,
+        color: "#f59e0b",
+      },
+    };
+    return statusMap[status] || statusMap.active;
   };
 
   if (loading) {
     return (
       <div className="page-container">
-        <div className={`profile-page`}>
+        <Sidebar />
+        <div className={`profile-page ${isCollapsed ? "collapsed" : ""}`}>
+          <Header />
           <div className="profile-content">
             <div className="loading">
               <FontAwesomeIcon icon={faSync} className="spinning" />
@@ -181,24 +254,67 @@ export default function Profile() {
     );
   }
 
+  if (!userData) {
+    return (
+      <div className="page-container">
+        <Sidebar />
+        <div className={`profile-page ${isCollapsed ? "collapsed" : ""}`}>
+          <Header />
+          <div className="profile-content">
+            <div className="error-message">
+              <h2>User Not Found</h2>
+              <p>The user profile you're looking for doesn't exist.</p>
+              <button className="back-btn" onClick={handleBackClick}>
+                <FontAwesomeIcon icon={faArrowLeft} />
+                Go Back
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const statusInfo = getStatusInfo(userData.status || "active");
   const profilePicture = getProfilePicture();
 
   return (
     <div className="page-container">
-      <div className={`profile-page`}>
+      <Sidebar />
+      <div className={`profile-page ${isCollapsed ? "collapsed" : ""}`}>
+        <Header />
+
         <div className="profile-content">
           <div className="profile-header">
             <div className="header-left">
-              <h1>My Profile</h1>
+              {!isCurrentUser && (
+                <button className="back-btn" onClick={handleBackClick}>
+                  <FontAwesomeIcon icon={faArrowLeft} />
+                  Back
+                </button>
+              )}
+              <h1>
+                {isCurrentUser
+                  ? "My Profile"
+                  : `${userData.displayName || "User"} Profile`}
+              </h1>
             </div>
+
             <div className="header-right">
-              {isCustomer && (
+              {syncing && (
+                <div className="sync-indicator">
+                  <FontAwesomeIcon icon={faSync} className="spinning" />
+                  <span>Syncing...</span>
+                </div>
+              )}
+
+              {isCurrentUser && (
                 <button
                   className={`edit-toggle-btn ${isEditing ? "editing" : ""}`}
-                  onClick={isEditing ? cancelEdit : toggleEditMode}
-                  disabled={isSaving}
+                  onClick={() => setIsEditing(!isEditing)}
+                  disabled={saving}
                 >
-                  <FontAwesomeIcon icon={isEditing ? faTimes : faEdit} />
+                  <FontAwesomeIcon icon={isEditing ? faTimes : faUserPen} />
                   {isEditing ? "Cancel" : "Edit Profile"}
                 </button>
               )}
@@ -214,173 +330,100 @@ export default function Profile() {
                     src={profilePicture}
                     alt="User Avatar"
                     className="profile-avatar"
-                    onError={(e) => {
-                      e.target.src = avatar;
-                    }}
                   />
-                  <div className={`status-indicator status-active`}>
-                    <FontAwesomeIcon icon={faUser} />
+                  {/* Only show camera icon for non-Google users */}
+                  {isCurrentUser && !isGoogleUser && (
+                    <label
+                      className="avatar-upload"
+                      title="Change profile picture"
+                    >
+                      <FontAwesomeIcon icon={faCamera} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        disabled={saving}
+                      />
+                    </label>
+                  )}
+                  <div className={`status-indicator ${statusInfo.class}`}>
+                    <FontAwesomeIcon icon={statusInfo.icon} />
                   </div>
                 </div>
+                {saving && <div className="saving-overlay">Uploading...</div>}
 
                 {/* Google User Badge */}
-                {isGoogleUser && (
-                  <div className="google-badge" style={{ marginTop: "10px" }}>
+                {isCurrentUser && isGoogleUser && (
+                  <div className="google-badge">
                     <FontAwesomeIcon icon={faGoogle} />
                     <span>Google Account</span>
                   </div>
                 )}
               </div>
 
-              {saveSuccess && (
-                <div className="save-success-message">
-                  <FontAwesomeIcon icon={faSave} />
-                  Customer information saved successfully!
-                </div>
-              )}
-
-              {isEditing ? (
+              {isEditing && isCurrentUser ? (
                 <div className="edit-form">
                   <div className="form-group">
-                    <label htmlFor="customerName">
-                      Full Name *<small>For order identification</small>
-                    </label>
+                    <label>Full Name</label>
                     <input
                       type="text"
-                      id="customerName"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="John Doe"
-                      className="form-input"
-                      disabled={isSaving}
+                      value={editForm.displayName}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({
+                          ...prev,
+                          displayName: e.target.value,
+                        }))
+                      }
+                      placeholder="Enter your full name"
+                      disabled={saving}
                     />
                   </div>
-
                   <div className="form-group">
-                    <label htmlFor="customerEmail">
-                      Email Address
-                      <small>For order updates and receipts</small>
-                    </label>
+                    <label>Email</label>
                     <input
                       type="email"
-                      id="customerEmail"
-                      value={customerEmail}
-                      onChange={(e) => setCustomerEmail(e.target.value)}
-                      placeholder="customer@example.com"
-                      className="form-input disabled"
-                      disabled={true}
-                      title="Email cannot be changed"
+                      value={editForm.email}
+                      disabled
+                      className="disabled"
+                      placeholder="Email cannot be changed"
                     />
                   </div>
-
                   <div className="form-group">
-                    <label htmlFor="customerPhone">
-                      Phone Number *<small>Required for delivery orders</small>
-                    </label>
+                    <label>Phone Number</label>
                     <input
                       type="tel"
-                      id="customerPhone"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="0912 345 6789"
-                      className="form-input"
-                      disabled={isSaving}
+                      value={editForm.phone}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({
+                          ...prev,
+                          phone: e.target.value,
+                        }))
+                      }
+                      placeholder="Enter your phone number"
+                      disabled={saving}
                     />
                   </div>
-
                   <div className="form-group">
-                    <label htmlFor="customerAddress">
-                      Delivery Address
-                      <small>Complete address including landmarks</small>
-                    </label>
+                    <label>Address</label>
                     <textarea
-                      id="customerAddress"
-                      value={customerAddress}
-                      onChange={(e) => setCustomerAddress(e.target.value)}
-                      placeholder="123 Main Street, Barangay, City, Province"
+                      value={editForm.address}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({
+                          ...prev,
+                          address: e.target.value,
+                        }))
+                      }
+                      placeholder="Enter your address"
                       rows="3"
-                      className="form-textarea"
-                      disabled={isSaving}
+                      disabled={saving}
                     />
                   </div>
-
-                  {/* Delivery Method Preference */}
-                  <div className="form-group">
-                    <label>
-                      Preferred Delivery Method
-                      <small>Default method for orders</small>
-                    </label>
-                    <div className="delivery-method-options">
-                      <label
-                        className={`delivery-option ${
-                          deliveryMethod === "pickup" ? "selected" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryMethod"
-                          value="pickup"
-                          checked={deliveryMethod === "pickup"}
-                          onChange={(e) => setDeliveryMethod(e.target.value)}
-                          disabled={isSaving}
-                        />
-                        <div className="option-content">
-                          <FontAwesomeIcon icon={faMapMarkerAlt} />
-                          <div>
-                            <span className="option-title">Pickup</span>
-                            <small>Pick up at our store</small>
-                          </div>
-                        </div>
-                      </label>
-
-                      <label
-                        className={`delivery-option ${
-                          deliveryMethod === "delivery" ? "selected" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryMethod"
-                          value="delivery"
-                          checked={deliveryMethod === "delivery"}
-                          onChange={(e) => setDeliveryMethod(e.target.value)}
-                          disabled={isSaving}
-                        />
-                        <div className="option-content">
-                          <FontAwesomeIcon icon={faMapMarkerAlt} />
-                          <div>
-                            <span className="option-title">Delivery</span>
-                            <small>We'll deliver to you</small>
-                          </div>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="orderNotes">
-                      Order Notes Preference
-                      <small>Default notes for your orders</small>
-                    </label>
-                    <textarea
-                      id="orderNotes"
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      placeholder="e.g., Leave at gate, Call before delivery, Special packaging..."
-                      rows="3"
-                      className="form-textarea"
-                      disabled={isSaving}
-                    />
-                  </div>
-
                   <button
                     className="save-btn"
-                    onClick={saveCustomerInfo}
-                    disabled={
-                      isSaving || !customerName.trim() || !customerPhone.trim()
-                    }
+                    onClick={handleSaveProfile}
+                    disabled={saving}
                   >
-                    {isSaving ? (
+                    {saving ? (
                       <>
                         <FontAwesomeIcon icon={faSync} className="spinning" />
                         Saving...
@@ -388,7 +431,7 @@ export default function Profile() {
                     ) : (
                       <>
                         <FontAwesomeIcon icon={faSave} />
-                        Save Customer Information
+                        Save Changes
                       </>
                     )}
                   </button>
@@ -397,152 +440,144 @@ export default function Profile() {
                 <div className="profile-info">
                   <div className="profile-header-info">
                     <h2 className="profile-name">
-                      {customerName ||
-                        userData?.displayName ||
-                        user?.displayName ||
-                        "No Name Set"}
+                      {userData?.displayName || userData?.email}
                     </h2>
-                    <span className={`status-badge status-active`}>Active</span>
+                    <span className={`status-badge ${statusInfo.class}`}>
+                      <FontAwesomeIcon icon={statusInfo.icon} />
+                      {statusInfo.label}
+                    </span>
                   </div>
                   <p className="profile-role">
-                    <FontAwesomeIcon icon={faUser} />
-                    {getRoleDisplayName(role)}
+                    <FontAwesomeIcon icon={faUserPen} />
+                    {getRoleDisplayName(isCurrentUser ? role : targetUserRole)}
                   </p>
 
                   <div className="contact-info">
                     <div className="contact-item">
                       <FontAwesomeIcon icon={faEnvelope} />
-                      <span>{customerEmail || user?.email}</span>
+                      <span>{userData?.email}</span>
                     </div>
-
-                    {customerPhone && (
+                    {userData?.phone && (
                       <div className="contact-item">
                         <FontAwesomeIcon icon={faPhone} />
-                        <span>{customerPhone}</span>
+                        <span>{userData.phone}</span>
                       </div>
                     )}
-
-                    {customerAddress && (
+                    {userData?.address && (
                       <div className="contact-item">
                         <FontAwesomeIcon icon={faMapMarkerAlt} />
-                        <span>{customerAddress}</span>
-                      </div>
-                    )}
-
-                    {deliveryMethod && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faMapMarkerAlt} />
-                        <span>
-                          Preferred:{" "}
-                          {deliveryMethod === "delivery"
-                            ? "Delivery"
-                            : "Pickup"}
-                        </span>
-                      </div>
-                    )}
-
-                    {orderNotes && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faEdit} />
-                        <span>Order Notes: {orderNotes}</span>
-                      </div>
-                    )}
-
-                    {userData?.createdAt && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faCalendar} />
-                        <span>
-                          Member since:{" "}
-                          {userData.createdAt.toDate().toLocaleDateString()}
-                        </span>
+                        <span>{userData.address}</span>
                       </div>
                     )}
                   </div>
-
-                  {isCustomer && (
-                    <div className="customer-order-info">
-                      <h4>Order Information</h4>
-                      <p className="info-note">
-                        This information will be used when placing orders. Keep
-                        it updated for faster checkout.
-                      </p>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
 
-            {/* Actions Card */}
-            <div className="actions-card">
-              <h3>Account Actions</h3>
-              <div className="button-group">
-                <button className="logout-btn" onClick={handleLogoutClick}>
-                  <FontAwesomeIcon icon={faSignOutAlt} />
-                  Logout
-                </button>
-              </div>
-
-              <div className="account-info">
-                <h4>Account Information</h4>
-                <div className="info-item">
-                  <span>User ID:</span>
-                  <code>{user?.uid?.substring(0, 8)}...</code>
-                </div>
-                <div className="info-item">
-                  <span>Role:</span>
-                  <span>{getRoleDisplayName(role)}</span>
-                </div>
-                <div className="info-item">
-                  <span>Account Type:</span>
-                  <span>
-                    {isGoogleUser ? "Google Account" : "Email/Password"}
-                  </span>
-                </div>
-                <div className="info-item">
-                  <span>Account Status:</span>
-                  <span className="status-active">Active</span>
-                </div>
-                <div className="info-item">
-                  <span>Member Since:</span>
-                  <span className="stat-date">
-                    {userData?.createdAt
-                      ?.toDate?.()
-                      ?.toLocaleDateString("en-US", {
-                        month: "long",
-                        year: "numeric",
-                      }) || "N/A"}
-                  </span>
+            {/* Actions Card - Only show for current user */}
+            {isCurrentUser && (
+              <div className="actions-card">
+                <h3>Account Actions</h3>
+                <div className="button-group">
+                  <button
+                    className="logout-btn"
+                    onClick={handleLogoutClick}
+                    disabled={saving}
+                  >
+                    Logout
+                  </button>
+                  <UserAccountDeletion user={user} />
                 </div>
 
-                {/* Customer-specific info */}
-                {isCustomer && (
-                  <>
-                    <div className="info-item">
-                      <span>Order Preferences:</span>
-                      <span>
-                        {deliveryMethod === "delivery" ? "Delivery" : "Pickup"}
-                      </span>
-                    </div>
-                    <div className="info-item">
-                      <span>Contact Info:</span>
-                      <span>
-                        {customerPhone ? "Provided ✓" : "Not provided"}
-                      </span>
-                    </div>
-                    <div className="info-item">
-                      <span>Address:</span>
-                      <span>
-                        {customerAddress ? "Provided ✓" : "Not provided"}
-                      </span>
-                    </div>
-                  </>
-                )}
+                <div className="account-info">
+                  <h4>Account Information</h4>
+                  <div className="info-item">
+                    <span>User ID:</span>
+                    <code>{user?.uid}</code>
+                  </div>
+                  <div className="info-item">
+                    <span>Last Login:</span>
+                    <span>{new Date().toLocaleDateString()}</span>
+                  </div>
+                  <div className="info-item">
+                    <span>Account Status:</span>
+                    <span className={statusInfo.class}>
+                      <FontAwesomeIcon icon={statusInfo.icon} />
+                      {statusInfo.label}
+                    </span>
+                  </div>
+                  <div className="info-item">
+                    <span>Permissions:</span>
+                    <span>{getRoleDisplayName(role)}</span>
+                  </div>
+                  <div className="info-item">
+                    <span>Sign-in Method:</span>
+                    <span>
+                      {isGoogleUser ? (
+                        <>
+                          <FontAwesomeIcon
+                            icon={faGoogle}
+                            style={{ marginRight: "5px" }}
+                          />
+                          Google
+                        </>
+                      ) : (
+                        "Email/Password"
+                      )}
+                    </span>
+                  </div>
+                  <div className="info-item">
+                    <span>Member Since:</span>
+                    <span className="stat-date">
+                      {userData?.createdAt
+                        ?.toDate?.()
+                        ?.toLocaleDateString("en-US", {
+                          month: "long",
+                          year: "numeric",
+                        }) || "N/A"}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* View-only info for other users */}
+            {!isCurrentUser && (
+              <div className="actions-card view-only-card">
+                <h3>User Information</h3>
+                <div className="account-info">
+                  <div className="info-item">
+                    <span>User ID:</span>
+                    <code>{targetUserId}</code>
+                  </div>
+                  <div className="info-item">
+                    <span>Account Status:</span>
+                    <span className={statusInfo.class}>
+                      <FontAwesomeIcon icon={statusInfo.icon} />
+                      {statusInfo.label}
+                    </span>
+                  </div>
+                  <div className="info-item">
+                    <span>Role:</span>
+                    <span>{getRoleDisplayName(targetUserRole)}</span>
+                  </div>
+                  <div className="info-item">
+                    <span>Member Since:</span>
+                    <span className="stat-date">
+                      {userData?.createdAt
+                        ?.toDate?.()
+                        ?.toLocaleDateString("en-US", {
+                          month: "long",
+                          year: "numeric",
+                        }) || "N/A"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Logout Confirmation Modal */}
         {showConfirm === "logout" && (
           <ConfirmModal
             message="Are you sure you want to log out?"

@@ -1,5 +1,17 @@
-// ProductSearch.jsx
+// components/products/ProductSearch.jsx
 import { useState } from "react";
+
+// Define the types exactly as they appear in your ProductForm
+const productTypes = [
+  "Chocolate",
+  "Candy/Sugary",
+  "Chips/Salty",
+  "Biscuits/Cookies",
+  "Beverage/Sweet",
+  "Nuts/Seeds",
+  "Dessert",
+  "Others",
+];
 
 export default function ProductSearch({
   onSearch,
@@ -8,6 +20,7 @@ export default function ProductSearch({
   selectedCategory = "",
   selectedUnit = "",
   selectedPackagingType = "",
+  selectedProductType = "", // <--- NEW PROP
 }) {
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -25,22 +38,59 @@ export default function ProductSearch({
   const handleSearchChange = (e) => {
     const term = e.target.value;
     setSearchTerm(term);
-    onSearch(term, selectedCategory, selectedUnit, selectedPackagingType);
+    // Pass all current filters plus the new term
+    onSearch(
+      term,
+      selectedCategory,
+      selectedUnit,
+      selectedPackagingType,
+      selectedProductType
+    );
   };
 
   const handleCategoryChange = (e) => {
     const category = e.target.value;
-    onSearch(searchTerm, category, selectedUnit, selectedPackagingType);
+    onSearch(
+      searchTerm,
+      category,
+      selectedUnit,
+      selectedPackagingType,
+      selectedProductType
+    );
   };
 
   const handleUnitChange = (e) => {
     const unit = e.target.value;
-    onSearch(searchTerm, selectedCategory, unit, selectedPackagingType);
+    onSearch(
+      searchTerm,
+      selectedCategory,
+      unit,
+      selectedPackagingType,
+      selectedProductType
+    );
   };
 
   const handlePackagingTypeChange = (e) => {
     const packagingType = e.target.value;
-    onSearch(searchTerm, selectedCategory, selectedUnit, packagingType);
+    onSearch(
+      searchTerm,
+      selectedCategory,
+      selectedUnit,
+      packagingType,
+      selectedProductType
+    );
+  };
+
+  // NEW: Handle Product Type Change
+  const handleProductTypeChange = (e) => {
+    const type = e.target.value;
+    onSearch(
+      searchTerm,
+      selectedCategory,
+      selectedUnit,
+      selectedPackagingType,
+      type
+    );
   };
 
   return (
@@ -56,6 +106,7 @@ export default function ProductSearch({
       </div>
 
       <div className="filter-select-group">
+        {/* Category Filter */}
         <select
           value={selectedCategory}
           onChange={handleCategoryChange}
@@ -69,6 +120,22 @@ export default function ProductSearch({
           ))}
         </select>
 
+        {/* NEW: Product Type Filter */}
+        <select
+          value={selectedProductType}
+          onChange={handleProductTypeChange}
+          className="filter-select"
+          style={{ minWidth: "140px" }} // Optional: Give it some space
+        >
+          <option value="">All Types</option>
+          {productTypes.map((type) => (
+            <option key={type} value={type}>
+              {type}
+            </option>
+          ))}
+        </select>
+
+        {/* Unit Filter */}
         <select
           value={selectedUnit}
           onChange={handleUnitChange}
@@ -82,7 +149,7 @@ export default function ProductSearch({
           ))}
         </select>
 
-        {/* NEW: Packaging Type Filter */}
+        {/* Packaging Filter */}
         <select
           value={selectedPackagingType}
           onChange={handlePackagingTypeChange}

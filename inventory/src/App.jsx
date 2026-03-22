@@ -42,6 +42,9 @@ import SettingsPage from "./Pages/SettingsPage.jsx";
 import Analytics from "./Pages/Analytics.jsx";
 import CustomerDashboard from "./Pages/CustomerDashboard.jsx";
 
+// Import Firestore Schema Viewer
+import FirestoreSchemaViewer from "./components/FirestoreSchemaViewer.jsx";
+
 // Enhanced Debug component
 function RouteDebugger() {
   const location = useLocation();
@@ -79,6 +82,7 @@ function HomeRedirect() {
   if (hasRedirectedRef.current) return null;
 
   const publicRoutes = [
+    "/",
     "/login",
     "/register",
     "/customer-login",
@@ -119,6 +123,8 @@ function HomeRedirect() {
     "/user-management",
     "/customer-dashboard",
     "/customer-orders",
+    "/database-schema",
+    "/test-layout",
   ];
 
   if (!isLoggedIn && protectedRoutes.includes(currentPath)) {
@@ -211,7 +217,10 @@ function App() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <p>Loading application...</p>
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Loading application...</p>
+        </div>
       </div>
     );
   }
@@ -314,6 +323,10 @@ function App() {
                   element={<CustomerManagement />}
                 />
                 <Route path="/user-management" element={<UserManagement />} />
+                <Route
+                  path="/database-schema"
+                  element={<FirestoreSchemaViewer />}
+                />
               </Route>
             </Route>
 

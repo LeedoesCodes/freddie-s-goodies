@@ -8,19 +8,35 @@ import "./productform.scss";
 // Add unit types
 const unitTypes = ["piece", "bag", "pack", "bottle", "can", "box"];
 
+// NEW: Define Product Types for the Professor's requirement
+const productTypes = [
+  "Chocolate",
+  "Candy/Sugary",
+  "Chips/Salty",
+  "Biscuits/Cookies",
+  "Beverage/Sweet",
+  "Nuts/Seeds",
+  "Dessert",
+  "Others",
+];
+
 export default function ProductForm({
   selectedProduct,
   onSave,
   onClose,
   isFullPage = false,
-  allProducts = [], // Add this prop to get all products for packaging relationships
-  categories = [], // Add categories as a prop (dynamic from Firestore)
+  allProducts = [],
+  categories = [],
 }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [costPrice, setCostPrice] = useState("");
   const [stock, setStock] = useState("");
   const [category, setCategory] = useState("");
+
+  // NEW: State for Product Type
+  const [productType, setProductType] = useState("");
+
   const [barcode, setBarcode] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -28,7 +44,6 @@ export default function ProductForm({
   const [customThreshold, setCustomThreshold] = useState("");
   const [defaultThreshold, setDefaultThreshold] = useState(5);
 
-  // NEW: Track if name was manually modified
   const [isNameManuallySet, setIsNameManuallySet] = useState(false);
 
   // Packaging states
@@ -38,48 +53,40 @@ export default function ProductForm({
   const [parentProductId, setParentProductId] = useState("");
   const [parentProductName, setParentProductName] = useState("");
 
-  // Filter available parent products (single items only)
   const availableParentProducts = allProducts.filter(
     (product) =>
       product.packagingType === "single" && product.id !== selectedProduct?.id
   );
 
-  // NEW: Handle name change - mark as manually set when user types
   const handleNameChange = (e) => {
     const newName = e.target.value;
     setName(newName);
-
-    // Mark as manually set if user is typing (not empty and not just whitespace)
     if (newName.trim() !== "") {
       setIsNameManuallySet(true);
     }
   };
 
-  // NEW: Handle product selection from search
   const handleParentProductSelect = (productId, productName) => {
     setParentProductId(productId);
     setParentProductName(productName);
 
-    // Auto-fill logic when product is selected - ONLY SUGGESTIONS, NO AUTO-FILL
     if (productId && piecesPerPackage) {
       const parentProduct = availableParentProducts.find(
         (p) => p.id === productId
       );
 
       if (parentProduct) {
-        // ONLY auto-generate name if it hasn't been manually set
         if (!isNameManuallySet) {
-          // UPDATED: Remove "Pack" suffix from auto-generated name
           const suggestedName = `${parentProduct.name}`;
           setName(suggestedName);
         }
-
-        // Auto-set category if empty
         if (!category && parentProduct.category) {
           setCategory(parentProduct.category);
         }
-
-        // Auto-set unit to "pack" for bulk items if not set
+        // NEW: Auto-set Product Type from parent if available
+        if (!productType && parentProduct.productType) {
+          setProductType(parentProduct.productType);
+        }
         if (unit === "piece") {
           setUnit("pack");
         }
@@ -87,7 +94,6 @@ export default function ProductForm({
     }
   };
 
-  // NEW: Auto-fill bulk package details when pieces per package changes - ONLY SUGGESTIONS
   useEffect(() => {
     if (packagingType === "bulk" && parentProductId && piecesPerPackage) {
       const parentProduct = availableParentProducts.find(
@@ -95,19 +101,17 @@ export default function ProductForm({
       );
 
       if (parentProduct) {
-        // ONLY auto-generate name if it hasn't been manually set
         if (!isNameManuallySet) {
-          // UPDATED: Remove "Pack" suffix from auto-generated name
           const suggestedName = `${parentProduct.name}`;
           setName(suggestedName);
         }
-
-        // Auto-set category if empty
         if (!category && parentProduct.category) {
           setCategory(parentProduct.category);
         }
-
-        // Auto-set unit to "pack" for bulk items if not set
+        // NEW: Auto-set Product Type from parent
+        if (!productType && parentProduct.productType) {
+          setProductType(parentProduct.productType);
+        }
         if (unit === "piece") {
           setUnit("pack");
         }
@@ -120,31 +124,26 @@ export default function ProductForm({
     availableParentProducts,
     name,
     category,
+    productType, // Add dependency
     unit,
-    isNameManuallySet, // Add this dependency
+    isNameManuallySet,
   ]);
 
-  // Reset form when packaging type changes
   useEffect(() => {
     if (packagingType === "single") {
       setPiecesPerPackage("");
       setParentProductId("");
       setParentProductName("");
-      // Keep unit as is, don't reset to piece
     }
   }, [packagingType]);
 
   const calculateProfitMargin = () => {
     if (!price || !costPrice) return null;
-
     const sellingPrice = parseFloat(price);
     const cost = parseFloat(costPrice);
-
     if (cost <= 0) return null;
-
     const profit = sellingPrice - cost;
     const margin = (profit / cost) * 100;
-
     return {
       profit: profit.toFixed(2),
       margin: margin.toFixed(1),
@@ -153,7 +152,6 @@ export default function ProductForm({
 
   const profitData = calculateProfitMargin();
 
-  // NEW: Calculate price per piece for bulk items
   const calculatePricePerPiece = () => {
     if (packagingType === "bulk" && price && piecesPerPackage) {
       return (parseFloat(price) / parseInt(piecesPerPackage)).toFixed(2);
@@ -163,7 +161,6 @@ export default function ProductForm({
 
   const pricePerPiece = calculatePricePerPiece();
 
-  // NEW: Get parent product info for display
   const getParentProductInfo = () => {
     if (packagingType === "bulk" && parentProductId) {
       return availableParentProducts.find((p) => p.id === parentProductId);
@@ -173,17 +170,14 @@ export default function ProductForm({
 
   const parentProduct = getParentProductInfo();
 
-  // NEW: Calculate suggested prices for display only
   const calculateSuggestedPrices = () => {
     if (!parentProduct || !piecesPerPackage) return null;
-
     const parentPrice = parentProduct.price || 0;
     const parentCost = parentProduct.costPrice || 0;
     const pieces = parseInt(piecesPerPackage) || 0;
-
     return {
       regularPrice: (parentPrice * pieces).toFixed(2),
-      discountedPrice: (parentPrice * pieces * 0.9).toFixed(2), // 10% discount
+      discountedPrice: (parentPrice * pieces * 0.9).toFixed(2),
       costPrice: parentCost ? (parentCost * pieces).toFixed(2) : null,
     };
   };
@@ -197,7 +191,6 @@ export default function ProductForm({
     fetchDefaultThreshold();
   }, []);
 
-  // Reset manual name flag when selected product changes
   useEffect(() => {
     if (selectedProduct) {
       console.log("Selected Product Data:", selectedProduct);
@@ -206,15 +199,16 @@ export default function ProductForm({
       setCostPrice(selectedProduct.costPrice || "");
       setStock(selectedProduct.stock || "");
       setCategory(selectedProduct.category || "");
+
+      // NEW: Load existing Product Type
+      setProductType(selectedProduct.productType || "");
+
       setBarcode(selectedProduct.barcode || "");
       setUnit(selectedProduct.unit || "piece");
-
-      // Packaging fields
       setPackagingType(selectedProduct.packagingType || "single");
       setPiecesPerPackage(selectedProduct.piecesPerPackage || "");
       setParentProductId(selectedProduct.parentProductId || "");
 
-      // Get parent product name for display
       if (selectedProduct.parentProductId) {
         const parent = allProducts.find(
           (p) => p.id === selectedProduct.parentProductId
@@ -233,16 +227,14 @@ export default function ProductForm({
       );
 
       setImageFile(null);
-
-      // Reset manual name flag when editing existing product
       setIsNameManuallySet(!!selectedProduct.name);
     } else {
-      // Reset all fields for new product
       setName("");
       setPrice("");
       setCostPrice("");
       setStock("");
       setCategory("");
+      setProductType(""); // NEW: Reset Product Type
       setBarcode("");
       setUnit("piece");
       setPackagingType("single");
@@ -252,8 +244,6 @@ export default function ProductForm({
       setUseCustomThreshold(false);
       setCustomThreshold(defaultThreshold.toString());
       setImageFile(null);
-
-      // Reset manual name flag for new product
       setIsNameManuallySet(false);
     }
   }, [selectedProduct, defaultThreshold, allProducts]);
@@ -275,18 +265,15 @@ export default function ProductForm({
 
   const uploadImageToFirebase = async (file) => {
     if (!file) return null;
-
     try {
       const timestamp = Date.now();
       const fileExtension = file.name.split(".").pop();
       const fileName = `products/${timestamp}_${Math.random()
         .toString(36)
         .substring(2)}.${fileExtension}`;
-
       const storageRef = ref(storage, fileName);
       const snapshot = await uploadBytes(storageRef, file);
       const downloadURL = await getDownloadURL(snapshot.ref);
-
       return downloadURL;
     } catch (error) {
       console.error("Error uploading image:", error);
@@ -297,7 +284,6 @@ export default function ProductForm({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validation
     if (!name.trim()) {
       alert("Product name is required");
       return;
@@ -327,8 +313,6 @@ export default function ProductForm({
         alert("Please select a parent product for bulk items");
         return;
       }
-
-      // NEW: Validate that parent product is not itself
       if (selectedProduct && parentProductId === selectedProduct.id) {
         alert("A product cannot be its own parent");
         return;
@@ -346,26 +330,26 @@ export default function ProductForm({
 
     try {
       let imageUrl = selectedProduct?.imageUrl || "";
-
       if (imageFile) {
         imageUrl = await uploadImageToFirebase(imageFile);
       }
 
-      // Enhanced product data structure with packaging
       const productData = {
         name: name.trim(),
         price: parseFloat(price),
         costPrice: costPrice ? parseFloat(costPrice) : null,
         stock: parseInt(stock),
         category,
+
+        // NEW: Save Product Type
+        productType: productType || "Others",
+
         barcode: barcode.trim(),
         unit: unit,
         imageUrl,
         lowStockThreshold: useCustomThreshold
           ? parseInt(customThreshold)
           : null,
-
-        // Packaging fields
         packagingType: packagingType,
         piecesPerPackage:
           packagingType === "bulk" ? parseInt(piecesPerPackage) : 1,
@@ -380,7 +364,6 @@ export default function ProductForm({
       });
 
       await onSave(productData, imageFile);
-
       console.log("🟢 [ProductForm] PRODUCT SAVED SUCCESSFULLY");
     } catch (error) {
       console.error("🔴 [ProductForm] Error saving product:", error);
@@ -433,7 +416,7 @@ export default function ProductForm({
       }`}
     >
       <div className="form-columns">
-        {/* Left Column - Basic Information and Packaging */}
+        {/* Left Column */}
         <div className="form-column">
           <div className="form-section">
             <h3 className="section-title">Basic Information</h3>
@@ -481,6 +464,27 @@ export default function ProductForm({
                   Inherited from {parentProduct.name}
                 </small>
               )}
+            </div>
+
+            {/* NEW: Product Type Dropdown for Professor */}
+            <div className="form-group">
+              <label htmlFor="product-type">Product Type (Flavor/Taste)</label>
+              <select
+                id="product-type"
+                value={productType}
+                onChange={(e) => setProductType(e.target.value)}
+                disabled={uploading}
+              >
+                <option value="">Select Type (Optional)</option>
+                {productTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+              <small className="field-hint">
+                e.g., Chocolate, Sugary, Salty
+              </small>
             </div>
 
             <div className="form-group">
@@ -579,7 +583,6 @@ export default function ProductForm({
                   </small>
                 </div>
 
-                {/* NEW: Parent Product Information Display */}
                 {parentProduct && (
                   <div className="parent-product-info">
                     <h4>Parent Product Details</h4>
@@ -690,7 +693,7 @@ export default function ProductForm({
           </div>
         </div>
 
-        {/* Right Column - Pricing Information and Product Image */}
+        {/* Right Column */}
         <div className="form-column">
           <div className="form-section">
             <h3 className="section-title">Pricing Information</h3>
@@ -752,7 +755,6 @@ export default function ProductForm({
                 </div>
               )}
 
-              {/* NEW: Price per piece display for bulk items */}
               {packagingType === "bulk" && pricePerPiece && (
                 <div className="price-per-piece">
                   <span className="label">Price per piece:</span>
@@ -771,7 +773,6 @@ export default function ProductForm({
               )}
             </div>
 
-            {/* Profit Margin Display */}
             {profitData && (
               <div className="profit-margin-display">
                 <div className="profit-row">
@@ -835,7 +836,6 @@ export default function ProductForm({
                 </div>
               </div>
 
-              {/* File Previews */}
               {hasExistingImage && (
                 <div className="file-preview existing-file">
                   <div className="file-info">
@@ -866,7 +866,6 @@ export default function ProductForm({
             </div>
           </div>
 
-          {/* NEW: Packaging Summary Section */}
           {packagingType === "bulk" && parentProduct && piecesPerPackage && (
             <div className="form-section packaging-summary">
               <h3 className="section-title">Packaging Summary</h3>
@@ -901,7 +900,6 @@ export default function ProductForm({
         </div>
       </div>
 
-      {/* Form Actions */}
       <div
         className={`form-actions-sticky ${
           isFullPage ? "full-page-actions" : ""

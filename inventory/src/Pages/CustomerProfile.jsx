@@ -6,6 +6,8 @@ import avatar from "../assets/images/avatar-default.png";
 import "../styles/CustomerProfile.scss";
 import ConfirmModal from "../components/UI/ConfirmModal.jsx";
 import { AuthContext } from "../context/AuthContext.jsx";
+// 1. ADDED IMPORT HERE
+import UserAccountDeletion from "../components/UI/UserAccountDeletion.jsx";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -19,6 +21,10 @@ import {
   faEdit,
   faSave,
   faTimes,
+  faExclamationCircle,
+  faCheckCircle,
+  faInfoCircle,
+  faShoppingCart,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 
@@ -40,6 +46,10 @@ export default function Profile() {
   const [orderNotes, setOrderNotes] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState("pickup");
 
+  // Validation state
+  const [validationErrors, setValidationErrors] = useState({});
+  const [showOrderInfoWarning, setShowOrderInfoWarning] = useState(false);
+
   useEffect(() => {
     const fetchUserData = async () => {
       if (!user?.uid) {
@@ -60,6 +70,9 @@ export default function Profile() {
           setCustomerAddress(data.address || "");
           setOrderNotes(data.orderNotes || "");
           setDeliveryMethod(data.deliveryMethod || "pickup");
+
+          // Check if profile is incomplete for orders
+          validateProfile(data);
         }
       } catch (error) {
         console.error("Error fetching user data:", error);
@@ -70,6 +83,34 @@ export default function Profile() {
 
     fetchUserData();
   }, [user?.uid, navigate]);
+
+  const validateProfile = (data = null) => {
+    const errors = {};
+    const profileData = data || userData;
+
+    if (!profileData) return errors;
+
+    // Check for required order information
+    if (!profileData.displayName || profileData.displayName.trim() === "") {
+      errors.name = "Full name is required for orders";
+    }
+
+    if (profileData.deliveryMethod === "delivery") {
+      if (!profileData.address || profileData.address.trim() === "") {
+        errors.address = "Delivery address is required for delivery orders";
+      }
+      if (!profileData.phone || profileData.phone.trim() === "") {
+        errors.phone = "Phone number is required for delivery orders";
+      }
+    } else if (!profileData.phone || profileData.phone.trim() === "") {
+      errors.phone = "Phone number is recommended for order updates";
+    }
+
+    setValidationErrors(errors);
+    setShowOrderInfoWarning(Object.keys(errors).length > 0);
+
+    return errors;
+  };
 
   const handleLogoutClick = () => setShowConfirm("logout");
   const confirmLogout = async () => {
@@ -83,10 +124,91 @@ export default function Profile() {
     if (saveSuccess) {
       setSaveSuccess(false);
     }
+
+    // Validate current data when entering edit mode
+    if (!isEditing) {
+      validateAllFields();
+    }
+  };
+
+  // --- RELAXED VALIDATION FOR REAL-TIME TYPING ---
+  const validateField = (field, value) => {
+    const errors = { ...validationErrors };
+
+    switch (field) {
+      case "customerName":
+        if (!value || value.trim() === "") {
+          errors.name = "Full name is required";
+        } else {
+          delete errors.name;
+        }
+        break;
+
+      case "customerPhone":
+        if (!value || value.trim() === "") {
+          errors.phone = "Phone number is required";
+        } else {
+          delete errors.phone;
+        }
+        break;
+
+      case "customerAddress":
+        if (deliveryMethod === "delivery") {
+          if (!value || value.trim() === "") {
+            errors.address = "Delivery address is required";
+          } else {
+            delete errors.address;
+          }
+        } else {
+          // If Pickup, immediately remove any address errors
+          delete errors.address;
+        }
+        break;
+
+      default:
+        break;
+    }
+
+    setValidationErrors(errors);
+    return errors;
+  };
+
+  // --- RELAXED VALIDATION FOR SAVING ---
+  const validateAllFields = () => {
+    const errors = {};
+
+    // 1. Name Validation (Relaxed: just checks if empty)
+    if (!customerName || customerName.trim() === "") {
+      errors.name = "Full name is required";
+    }
+
+    // 2. Phone Validation (Relaxed: just checks if empty)
+    if (!customerPhone || customerPhone.trim() === "") {
+      errors.phone = "Phone number is required";
+    }
+
+    // 3. Address Validation (Relaxed: Only checks if empty IF delivery is selected)
+    if (deliveryMethod === "delivery") {
+      if (!customerAddress || customerAddress.trim() === "") {
+        errors.address = "Delivery address is required";
+      }
+    }
+
+    return errors;
   };
 
   const saveCustomerInfo = async () => {
     if (!user?.uid) return;
+
+    // Validate all fields before saving
+    const allErrors = validateAllFields();
+
+    if (Object.keys(allErrors).length > 0) {
+      // Update validation errors state to show them in UI
+      setValidationErrors(allErrors);
+      alert("Please fix the errors in the form before saving.");
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -98,6 +220,7 @@ export default function Profile() {
         address: customerAddress.trim(),
         orderNotes: orderNotes.trim(),
         deliveryMethod: deliveryMethod,
+        profileComplete: true, // Mark profile as complete
         // Update the timestamp
         updatedAt: new Date(),
       });
@@ -110,11 +233,18 @@ export default function Profile() {
         address: customerAddress.trim(),
         orderNotes: orderNotes.trim(),
         deliveryMethod: deliveryMethod,
+        profileComplete: true,
       }));
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
       setIsEditing(false);
+      setShowOrderInfoWarning(false);
+
+      // Navigate back to orders page after successful save
+      setTimeout(() => {
+        navigate("/customer-orders");
+      }, 1500);
     } catch (error) {
       console.error("Error saving customer info:", error);
       alert("Failed to save customer information. Please try again.");
@@ -134,6 +264,45 @@ export default function Profile() {
     }
     setIsEditing(false);
     setSaveSuccess(false);
+    setValidationErrors({});
+  };
+
+  const handleFieldChange = (field, value) => {
+    switch (field) {
+      case "customerName":
+        setCustomerName(value);
+        validateField("customerName", value);
+        break;
+      case "customerPhone":
+        setCustomerPhone(value);
+        validateField("customerPhone", value);
+        break;
+      case "customerAddress":
+        setCustomerAddress(value);
+        validateField("customerAddress", value);
+        break;
+      case "orderNotes":
+        setOrderNotes(value);
+        break;
+      case "deliveryMethod":
+        setDeliveryMethod(value);
+        // Re-validate address and phone when delivery method changes
+        // Using timeout to ensure state updates first
+        setTimeout(() => {
+          if (value === "pickup") {
+            // If switched to pickup, force clear address error
+            const errors = { ...validationErrors };
+            delete errors.address;
+            setValidationErrors(errors);
+          } else {
+            // If switched to delivery, re-validate
+            validateField("customerAddress", customerAddress);
+          }
+        }, 100);
+        break;
+      default:
+        break;
+    }
   };
 
   const getRoleDisplayName = (role) => {
@@ -233,26 +402,51 @@ export default function Profile() {
 
               {saveSuccess && (
                 <div className="save-success-message">
-                  <FontAwesomeIcon icon={faSave} />
-                  Customer information saved successfully!
+                  <FontAwesomeIcon icon={faCheckCircle} />
+                  <div>
+                    <strong>Profile updated successfully!</strong>
+                    <small>Redirecting to orders page...</small>
+                  </div>
                 </div>
               )}
 
               {isEditing ? (
                 <div className="edit-form">
+                  <div className="form-section-header">
+                    <h3>
+                      <FontAwesomeIcon icon={faShoppingCart} />
+                      Order Information
+                    </h3>
+                    <p className="form-help-text">
+                      This information will be used when placing orders.
+                      Required fields are marked with *.
+                    </p>
+                  </div>
+
                   <div className="form-group">
                     <label htmlFor="customerName">
-                      Full Name *<small>For order identification</small>
+                      Full Name *
+                      <small>For order identification and delivery</small>
                     </label>
                     <input
                       type="text"
                       id="customerName"
                       value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
+                      onChange={(e) =>
+                        handleFieldChange("customerName", e.target.value)
+                      }
                       placeholder="John Doe"
-                      className="form-input"
+                      className={`form-input ${
+                        validationErrors.name ? "error" : ""
+                      }`}
                       disabled={isSaving}
                     />
+                    {validationErrors.name && (
+                      <span className="field-error">
+                        <FontAwesomeIcon icon={faExclamationCircle} />
+                        {validationErrors.name}
+                      </span>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -274,39 +468,33 @@ export default function Profile() {
 
                   <div className="form-group">
                     <label htmlFor="customerPhone">
-                      Phone Number *<small>Required for delivery orders</small>
+                      Phone Number *<small>Required for updates</small>
                     </label>
                     <input
                       type="tel"
                       id="customerPhone"
                       value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      onChange={(e) =>
+                        handleFieldChange("customerPhone", e.target.value)
+                      }
                       placeholder="0912 345 6789"
-                      className="form-input"
+                      className={`form-input ${
+                        validationErrors.phone ? "error" : ""
+                      }`}
                       disabled={isSaving}
                     />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="customerAddress">
-                      Delivery Address
-                      <small>Complete address including landmarks</small>
-                    </label>
-                    <textarea
-                      id="customerAddress"
-                      value={customerAddress}
-                      onChange={(e) => setCustomerAddress(e.target.value)}
-                      placeholder="123 Main Street, Barangay, City, Province"
-                      rows="3"
-                      className="form-textarea"
-                      disabled={isSaving}
-                    />
+                    {validationErrors.phone && (
+                      <span className="field-error">
+                        <FontAwesomeIcon icon={faExclamationCircle} />
+                        {validationErrors.phone}
+                      </span>
+                    )}
                   </div>
 
                   {/* Delivery Method Preference */}
                   <div className="form-group">
                     <label>
-                      Preferred Delivery Method
+                      Preferred Delivery Method *
                       <small>Default method for orders</small>
                     </label>
                     <div className="delivery-method-options">
@@ -320,7 +508,9 @@ export default function Profile() {
                           name="deliveryMethod"
                           value="pickup"
                           checked={deliveryMethod === "pickup"}
-                          onChange={(e) => setDeliveryMethod(e.target.value)}
+                          onChange={(e) =>
+                            handleFieldChange("deliveryMethod", e.target.value)
+                          }
                           disabled={isSaving}
                         />
                         <div className="option-content">
@@ -342,7 +532,9 @@ export default function Profile() {
                           name="deliveryMethod"
                           value="delivery"
                           checked={deliveryMethod === "delivery"}
-                          onChange={(e) => setDeliveryMethod(e.target.value)}
+                          onChange={(e) =>
+                            handleFieldChange("deliveryMethod", e.target.value)
+                          }
                           disabled={isSaving}
                         />
                         <div className="option-content">
@@ -356,15 +548,48 @@ export default function Profile() {
                     </div>
                   </div>
 
+                  {deliveryMethod === "delivery" && (
+                    <div className="form-group">
+                      <label htmlFor="customerAddress">
+                        Delivery Address *
+                        <small>Complete address including landmarks</small>
+                      </label>
+                      <textarea
+                        id="customerAddress"
+                        value={customerAddress}
+                        onChange={(e) =>
+                          handleFieldChange("customerAddress", e.target.value)
+                        }
+                        placeholder="123 Main Street, Barangay, City, Province"
+                        rows="3"
+                        className={`form-textarea ${
+                          validationErrors.address ? "error" : ""
+                        }`}
+                        disabled={isSaving}
+                      />
+                      {validationErrors.address && (
+                        <span className="field-error">
+                          <FontAwesomeIcon icon={faExclamationCircle} />
+                          {validationErrors.address}
+                        </span>
+                      )}
+                      <small className="field-hint">
+                        Include street, barangay, city, and province
+                      </small>
+                    </div>
+                  )}
+
                   <div className="form-group">
                     <label htmlFor="orderNotes">
                       Order Notes Preference
-                      <small>Default notes for your orders</small>
+                      <small>Default notes for your orders (optional)</small>
                     </label>
                     <textarea
                       id="orderNotes"
                       value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
+                      onChange={(e) =>
+                        handleFieldChange("orderNotes", e.target.value)
+                      }
                       placeholder="e.g., Leave at gate, Call before delivery, Special packaging..."
                       rows="3"
                       className="form-textarea"
@@ -372,25 +597,54 @@ export default function Profile() {
                     />
                   </div>
 
-                  <button
-                    className="save-btn"
-                    onClick={saveCustomerInfo}
-                    disabled={
-                      isSaving || !customerName.trim() || !customerPhone.trim()
-                    }
-                  >
-                    {isSaving ? (
-                      <>
-                        <FontAwesomeIcon icon={faSync} className="spinning" />
-                        Saving...
-                      </>
-                    ) : (
-                      <>
-                        <FontAwesomeIcon icon={faSave} />
-                        Save Customer Information
-                      </>
-                    )}
-                  </button>
+                  <div className="form-actions">
+                    <button
+                      className="cancel-btn"
+                      onClick={cancelEdit}
+                      disabled={isSaving}
+                    >
+                      <FontAwesomeIcon icon={faTimes} />
+                      Cancel
+                    </button>
+                    <button
+                      className="save-btn"
+                      onClick={saveCustomerInfo}
+                      disabled={
+                        isSaving ||
+                        Object.keys(validationErrors).length > 0 ||
+                        !customerName.trim() ||
+                        !customerPhone.trim() ||
+                        (deliveryMethod === "delivery" &&
+                          !customerAddress.trim())
+                      }
+                    >
+                      {isSaving ? (
+                        <>
+                          <FontAwesomeIcon icon={faSync} className="spinning" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <FontAwesomeIcon icon={faSave} />
+                          Save & Return to Orders
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="form-help-box">
+                    <FontAwesomeIcon icon={faInfoCircle} />
+                    <div>
+                      <strong>Why is this information required?</strong>
+                      <p>
+                        • Name and phone are required for all orders
+                        <br />
+                        • Address is required for delivery orders
+                        <br />• This ensures smooth order processing and
+                        delivery
+                      </p>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="profile-info">
@@ -414,31 +668,33 @@ export default function Profile() {
                       <span>{customerEmail || user?.email}</span>
                     </div>
 
-                    {customerPhone && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faPhone} />
-                        <span>{customerPhone}</span>
-                      </div>
-                    )}
-
-                    {customerAddress && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faMapMarkerAlt} />
-                        <span>{customerAddress}</span>
-                      </div>
-                    )}
-
-                    {deliveryMethod && (
-                      <div className="contact-item">
-                        <FontAwesomeIcon icon={faMapMarkerAlt} />
-                        <span>
-                          Preferred:{" "}
-                          {deliveryMethod === "delivery"
-                            ? "Delivery"
-                            : "Pickup"}
+                    <div className="contact-item">
+                      <FontAwesomeIcon icon={faPhone} />
+                      <span>{customerPhone || "Not provided"}</span>
+                      {!customerPhone && (
+                        <span className="missing-badge">
+                          Required for orders
                         </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
+
+                    <div className="contact-item">
+                      <FontAwesomeIcon icon={faMapMarkerAlt} />
+                      <span>{customerAddress || "Not provided"}</span>
+                      {!customerAddress && deliveryMethod === "delivery" && (
+                        <span className="missing-badge">
+                          Required for delivery
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="contact-item">
+                      <FontAwesomeIcon icon={faMapMarkerAlt} />
+                      <span>
+                        Preferred:{" "}
+                        {deliveryMethod === "delivery" ? "Delivery" : "Pickup"}
+                      </span>
+                    </div>
 
                     {orderNotes && (
                       <div className="contact-item">
@@ -460,11 +716,77 @@ export default function Profile() {
 
                   {isCustomer && (
                     <div className="customer-order-info">
-                      <h4>Order Information</h4>
-                      <p className="info-note">
-                        This information will be used when placing orders. Keep
-                        it updated for faster checkout.
-                      </p>
+                      <h4>
+                        <FontAwesomeIcon icon={faShoppingCart} />
+                        Order Information Status
+                      </h4>
+                      <div className="status-checklist">
+                        <div
+                          className={`status-item ${
+                            customerName ? "complete" : "incomplete"
+                          }`}
+                        >
+                          {customerName ? (
+                            <FontAwesomeIcon icon={faCheckCircle} />
+                          ) : (
+                            <FontAwesomeIcon icon={faExclamationCircle} />
+                          )}
+                          <span>
+                            Full Name:{" "}
+                            {customerName ? "Complete ✓" : "Required"}
+                          </span>
+                        </div>
+                        <div
+                          className={`status-item ${
+                            customerPhone ? "complete" : "incomplete"
+                          }`}
+                        >
+                          {customerPhone ? (
+                            <FontAwesomeIcon icon={faCheckCircle} />
+                          ) : (
+                            <FontAwesomeIcon icon={faExclamationCircle} />
+                          )}
+                          <span>
+                            Phone Number:{" "}
+                            {customerPhone ? "Complete ✓" : "Required"}
+                          </span>
+                        </div>
+                        <div
+                          className={`status-item ${
+                            deliveryMethod === "delivery"
+                              ? customerAddress
+                                ? "complete"
+                                : "incomplete"
+                              : "optional"
+                          }`}
+                        >
+                          {deliveryMethod === "delivery" ? (
+                            customerAddress ? (
+                              <FontAwesomeIcon icon={faCheckCircle} />
+                            ) : (
+                              <FontAwesomeIcon icon={faExclamationCircle} />
+                            )
+                          ) : (
+                            <FontAwesomeIcon icon={faInfoCircle} />
+                          )}
+                          <span>
+                            Delivery Address:{" "}
+                            {deliveryMethod === "delivery"
+                              ? customerAddress
+                                ? "Complete ✓"
+                                : "Required for delivery"
+                              : "Not needed for pickup"}
+                          </span>
+                        </div>
+                      </div>
+                      {showOrderInfoWarning && (
+                        <div className="completion-warning">
+                          <FontAwesomeIcon icon={faExclamationCircle} />
+                          <p>
+                            Complete all required information to place orders.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -479,6 +801,8 @@ export default function Profile() {
                   <FontAwesomeIcon icon={faSignOutAlt} />
                   Logout
                 </button>
+                {/* 2. ADDED COMPONENT HERE */}
+                <UserAccountDeletion user={user} />
               </div>
 
               <div className="account-info">
@@ -525,13 +849,30 @@ export default function Profile() {
                     <div className="info-item">
                       <span>Contact Info:</span>
                       <span>
-                        {customerPhone ? "Provided ✓" : "Not provided"}
+                        {customerPhone ? "Provided ✓" : "Not provided ❌"}
                       </span>
                     </div>
                     <div className="info-item">
                       <span>Address:</span>
                       <span>
                         {customerAddress ? "Provided ✓" : "Not provided"}
+                        {!customerAddress &&
+                          deliveryMethod === "delivery" &&
+                          " ❌"}
+                      </span>
+                    </div>
+                    <div className="info-item">
+                      <span>Profile Status:</span>
+                      <span
+                        className={
+                          showOrderInfoWarning
+                            ? "status-warning"
+                            : "status-complete"
+                        }
+                      >
+                        {showOrderInfoWarning
+                          ? "Incomplete for orders"
+                          : "Ready for orders"}
                       </span>
                     </div>
                   </>

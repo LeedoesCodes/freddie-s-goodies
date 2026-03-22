@@ -6,8 +6,6 @@ import {
   updateDoc,
   deleteDoc,
   doc,
-  query,
-  where,
 } from "firebase/firestore";
 import Sidebar from "../components/UI/Sidebar";
 import Header from "../components/UI/Headers";
@@ -20,7 +18,7 @@ export default function UserApprovals() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [actionLoading, setActionLoading] = useState(null);
-  const [activeTab, setActiveTab] = useState("pending"); // "pending", "customers", "workers"
+  const [activeTab, setActiveTab] = useState("pending");
 
   useEffect(() => {
     fetchUsers();
@@ -48,13 +46,12 @@ export default function UserApprovals() {
       setActionLoading(userId);
       const userRef = doc(db, "users", userId);
       await updateDoc(userRef, {
-        role: "approved", // Consistent with existing users
+        role: "approved",
         approvedAt: new Date(),
       });
       setUsers(
         users.map((u) => (u.id === userId ? { ...u, role: "approved" } : u))
       );
-      console.log("User approved:", userId);
     } catch (error) {
       console.error("Error approving user:", error);
       alert("Error approving user. Please try again.");
@@ -82,18 +79,25 @@ export default function UserApprovals() {
     }
   };
 
-  // Filter users based on role and intendedRole
-  const pendingUsers = users.filter((u) => u.role === "pending");
+  // --- FILTER LOGIC UPDATED ---
+
+  // 1. Pending Workers: Role is pending, but explicitly NOT customers
+  const pendingUsers = users.filter(
+    (u) => u.role === "pending" && u.intendedRole !== "customer"
+  );
+
+  // 2. Approved Users: Standard approved or admin roles
   const approvedUsers = users.filter(
     (u) => u.role === "approved" || u.role === "admin"
   );
 
-  // Separate customers and workers based on intendedRole
-  const customerUsers = users.filter((u) => u.intendedRole === "customer");
-  const workerUsers = users.filter((u) => u.intendedRole === "worker");
-  const unknownRoleUsers = users.filter(
-    (u) => !u.intendedRole || u.intendedRole === "unknown"
+  // 3. Customers: Fetches users where role is explicitly 'customer' OR intendedRole is 'customer'
+  const customerUsers = users.filter(
+    (u) => u.role === "customer" || u.intendedRole === "customer"
   );
+
+  // 4. Workers: Users who intend to be workers
+  const workerUsers = users.filter((u) => u.intendedRole === "worker");
 
   // Filter based on search term
   const filterUsers = (userList) => {
@@ -116,12 +120,12 @@ export default function UserApprovals() {
 
   const renderPendingUsers = () => (
     <div className="users-section">
-      <h2>Pending Users ({pendingUsers.length})</h2>
+      <h2>Pending Worker Approvals ({pendingUsers.length})</h2>
 
       {pendingUsers.length === 0 ? (
         <div className="empty-state">
-          <p>No pending user approvals</p>
-          <span>All users have been processed</span>
+          <p>No workers waiting for approval</p>
+          <span>All worker requests have been processed</span>
         </div>
       ) : (
         <div className="users-grid">
@@ -174,12 +178,11 @@ export default function UserApprovals() {
 
   const renderCustomerUsers = () => (
     <div className="users-section">
-      <h2>Customer Users ({customerUsers.length})</h2>
+      <h2>All Customers ({customerUsers.length})</h2>
 
       {customerUsers.length === 0 ? (
         <div className="empty-state">
           <p>No customer users found</p>
-          <span>Users who selected "Customer" will appear here</span>
         </div>
       ) : (
         <div className="users-grid">
@@ -197,40 +200,14 @@ export default function UserApprovals() {
                   <h3>{user.displayName || "No Name"}</h3>
                   <p className="user-email">{user.email}</p>
                   <p className="user-role">
-                    Status:{" "}
-                    <span className={`status-badge ${user.role}`}>
-                      {user.role === "pending"
-                        ? "Pending Approval"
-                        : user.role === "approved"
-                        ? "Approved"
-                        : user.role === "admin"
-                        ? "Admin"
-                        : user.role}
-                    </span>
+                    Role:{" "}
+                    <span className="status-badge customer">Customer</span>
                   </p>
                   <p className="user-date">
                     Registered: {formatDate(user.createdAt)}
                   </p>
                 </div>
               </div>
-              {user.role === "pending" && (
-                <div className="user-actions">
-                  <button
-                    className="btn-approve"
-                    onClick={() => approveUser(user.id)}
-                    disabled={actionLoading === user.id}
-                  >
-                    {actionLoading === user.id ? "Approving..." : "Approve"}
-                  </button>
-                  <button
-                    className="btn-reject"
-                    onClick={() => rejectUser(user.id)}
-                    disabled={actionLoading === user.id}
-                  >
-                    {actionLoading === user.id ? "Rejecting..." : "Reject"}
-                  </button>
-                </div>
-              )}
             </div>
           ))}
         </div>
@@ -245,7 +222,6 @@ export default function UserApprovals() {
       {workerUsers.length === 0 ? (
         <div className="empty-state">
           <p>No worker users found</p>
-          <span>Users who selected "Worker" will appear here</span>
         </div>
       ) : (
         <div className="users-grid">
@@ -269,8 +245,6 @@ export default function UserApprovals() {
                         ? "Pending Approval"
                         : user.role === "approved"
                         ? "Approved"
-                        : user.role === "admin"
-                        ? "Admin"
                         : user.role}
                     </span>
                   </p>
@@ -279,6 +253,7 @@ export default function UserApprovals() {
                   </p>
                 </div>
               </div>
+              {/* Only show buttons for pending WORKERS */}
               {user.role === "pending" && (
                 <div className="user-actions">
                   <button
@@ -360,19 +335,19 @@ export default function UserApprovals() {
             <div className="stats">
               <div className="stat-card pending">
                 <span className="stat-number">{pendingUsers.length}</span>
-                <span className="stat-label">Pending</span>
+                <span className="stat-label">Pending Requests</span>
               </div>
               <div className="stat-card customers">
                 <span className="stat-number">{customerUsers.length}</span>
-                <span className="stat-label">Customers</span>
+                <span className="stat-label">Total Customers</span>
               </div>
               <div className="stat-card workers">
                 <span className="stat-number">{workerUsers.length}</span>
-                <span className="stat-label">Workers</span>
+                <span className="stat-label">Total Workers</span>
               </div>
               <div className="stat-card approved">
                 <span className="stat-number">{approvedUsers.length}</span>
-                <span className="stat-label">Approved</span>
+                <span className="stat-label">Total Approved</span>
               </div>
             </div>
           </div>
@@ -393,7 +368,7 @@ export default function UserApprovals() {
                 className={`tab ${activeTab === "pending" ? "active" : ""}`}
                 onClick={() => setActiveTab("pending")}
               >
-                Pending Approval
+                Pending (Workers)
               </button>
               <button
                 className={`tab ${activeTab === "customers" ? "active" : ""}`}

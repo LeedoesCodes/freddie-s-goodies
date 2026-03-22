@@ -1,79 +1,97 @@
-// CustomerTransactionHistory.jsx - UPDATED WITH ORDER APPROVAL SYSTEM
+// CustomerTransactionHistory.jsx - FULL UPDATED VERSION
 import React, { useState, useEffect, useContext } from "react";
 import CustomerSidebar from "../components/UI/CustomerSidebar";
-import Header from "../components/UI/Headers";
+import CustomerHeader from "../components/UI/CustomerHeader";
 import { useSidebar } from "../context/SidebarContext";
-import { AuthContext } from "../context/AuthContext";
+import { AuthContext } from "../context/AuthContext.jsx";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faReceipt,
-  faHistory,
-  faSearch,
   faClock,
   faBoxOpen,
-  faTruck,
   faCheckDouble,
   faTimesCircle,
-  faExclamationCircle,
   faCalendar,
   faFilter,
-  faUser,
-  faCreditCard,
-  faStore,
+  faSearch,
   faPrint,
   faEye,
-  faQuestionCircle,
+  faShoppingCart,
+  faMotorcycle,
+  faStore,
+  faCreditCard,
+  faUser,
+  faPhone,
+  faTimes,
+  faExclamationTriangle,
 } from "@fortawesome/free-solid-svg-icons";
 
-// Import Firestore
-import { collection, getDocs, query, where } from "firebase/firestore";
+import CustomerBadOrderModal from "../components/TransactionHistory/Modals/CustomerBadOrderModal";
+
+// Firestore imports
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  addDoc,
+  doc,
+  updateDoc,
+  arrayUnion,
+  serverTimestamp,
+} from "firebase/firestore";
 import { db } from "../Firebase/firebase";
 
 import "../styles/CustomerTransactionHistory.scss";
 
-// Order status definitions
-const ORDER_STATUS = {
-  PENDING: "pending",
-  PROCESSING: "processing",
-  READY: "ready",
-  SHIPPED: "shipped",
-  DELIVERED: "delivered",
-  CANCELLED: "cancelled",
-};
-
 export default function CustomerTransactionHistory() {
   const { isCollapsed } = useSidebar();
-  const { currentUser } = useContext(AuthContext);
+  const { user } = useContext(AuthContext);
+
+  // State
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [dateFilter, setDateFilter] = useState("all");
-  const [stats, setStats] = useState({
-    totalOrders: 0,
-    totalSpent: 0,
-    pendingOrders: 0,
-    processingOrders: 0,
-    readyOrders: 0,
-    shippedOrders: 0,
-    deliveredOrders: 0,
-    cancelledOrders: 0,
-  });
+  const [error, setError] = useState(null);
 
-  // Fetch only the current customer's orders
+  // State for bad order report
+  const [showBadOrderModal, setShowBadOrderModal] = useState(false);
+  const [selectedOrderForReport, setSelectedOrderForReport] = useState(null);
+
+  // Fetch orders from Firestore
   useEffect(() => {
-    const fetchCustomerOrders = async () => {
-      if (!currentUser?.email) return;
+    const fetchOrders = async () => {
+      if (!user?.email && !user?.uid) {
+        setLoading(false);
+        return;
+      }
 
       try {
         setLoading(true);
+        setError(null);
 
-        // Query orders for this specific customer by email
-        const ordersQuery = query(
-          collection(db, "orders"),
-          where("customerEmail", "==", currentUser.email)
-        );
+        // Build query to get customer's orders
+        let ordersQuery;
+
+        if (user?.uid) {
+          // Query by userId if available
+          ordersQuery = query(
+            collection(db, "orders"),
+            where("userId", "==", user.uid)
+          );
+        } else if (user?.email) {
+          // Fallback to email
+          ordersQuery = query(
+            collection(db, "orders"),
+            where("customerEmail", "==", user.email)
+          );
+        } else {
+          setOrders([]);
+          setLoading(false);
+          return;
+        }
 
         const querySnapshot = await getDocs(ordersQuery);
         const ordersData = [];
@@ -83,154 +101,53 @@ export default function CustomerTransactionHistory() {
           ordersData.push({
             id: doc.id,
             ...data,
-            createdAt: data.createdAt?.toDate
-              ? data.createdAt.toDate()
-              : new Date(data.createdAt),
+            // Ensure dates are properly converted
+            createdAt: data.createdAt?.toDate?.() || new Date(),
+            updatedAt: data.updatedAt?.toDate?.() || null,
           });
         });
 
-        // Sort by date, newest first
+        // Sort by date (newest first)
         ordersData.sort((a, b) => b.createdAt - a.createdAt);
 
         setOrders(ordersData);
-
-        // Calculate statistics
-        calculateStatistics(ordersData);
-      } catch (error) {
-        console.error("Error fetching customer orders:", error);
+      } catch (err) {
+        console.error("Error fetching orders:", err);
+        setError("Failed to load orders. Please try again.");
       } finally {
         setLoading(false);
       }
     };
 
-    fetchCustomerOrders();
-  }, [currentUser]);
+    fetchOrders();
+  }, [user]);
 
-  // Calculate statistics
-  const calculateStatistics = (ordersData) => {
-    let totalSpent = 0;
-    let statusCounts = {
-      pending: 0,
-      processing: 0,
-      ready: 0,
-      shipped: 0,
-      delivered: 0,
-      cancelled: 0,
-    };
-
-    ordersData.forEach((order) => {
-      // Add to total spent if order is delivered
-      if (order.status === ORDER_STATUS.DELIVERED && order.totalAmount) {
-        totalSpent += order.totalAmount;
-      }
-
-      // Count orders by status
-      if (order.status in statusCounts) {
-        statusCounts[order.status]++;
-      }
-    });
-
-    setStats({
-      totalOrders: ordersData.length,
-      totalSpent,
-      pendingOrders: statusCounts.pending,
-      processingOrders: statusCounts.processing,
-      readyOrders: statusCounts.ready,
-      shippedOrders: statusCounts.shipped,
-      deliveredOrders: statusCounts.delivered,
-      cancelledOrders: statusCounts.cancelled,
-    });
-  };
-
-  // Apply filters
+  // Filter orders based on search and status
   const filteredOrders = orders.filter((order) => {
-    // Apply status filter
-    if (filterStatus !== "all") {
-      if (
-        filterStatus === ORDER_STATUS.PENDING &&
-        order.status !== ORDER_STATUS.PENDING
-      )
-        return false;
-      if (
-        filterStatus === ORDER_STATUS.PROCESSING &&
-        order.status !== ORDER_STATUS.PROCESSING
-      )
-        return false;
-      if (
-        filterStatus === ORDER_STATUS.READY &&
-        order.status !== ORDER_STATUS.READY
-      )
-        return false;
-      if (
-        filterStatus === ORDER_STATUS.SHIPPED &&
-        order.status !== ORDER_STATUS.SHIPPED
-      )
-        return false;
-      if (
-        filterStatus === ORDER_STATUS.DELIVERED &&
-        order.status !== ORDER_STATUS.DELIVERED
-      )
-        return false;
-      if (
-        filterStatus === ORDER_STATUS.CANCELLED &&
-        order.status !== ORDER_STATUS.CANCELLED
-      )
-        return false;
-      if (filterStatus === "paid" && order.paymentStatus !== "paid")
-        return false;
-      if (
-        filterStatus === "unpaid" &&
-        (order.paymentStatus === "paid" || order.paymentMethod !== "credit")
-      )
-        return false;
+    // Status filter
+    if (filterStatus !== "all" && order.status !== filterStatus) {
+      return false;
     }
 
-    // Apply date filter
-    if (dateFilter !== "all") {
-      const orderDate = order.createdAt;
-      const now = new Date();
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      const weekAgo = new Date(today);
-      weekAgo.setDate(weekAgo.getDate() - 7);
-      const monthAgo = new Date(today);
-      monthAgo.setMonth(monthAgo.getMonth() - 1);
-
-      switch (dateFilter) {
-        case "today":
-          return orderDate >= today;
-        case "yesterday":
-          return orderDate >= yesterday && orderDate < today;
-        case "week":
-          return orderDate >= weekAgo;
-        case "month":
-          return orderDate >= monthAgo;
-        default:
-          return true;
-      }
-    }
-
-    // Apply search filter
+    // Search filter
     if (searchTerm) {
-      const searchLower = searchTerm.toLowerCase();
+      const term = searchTerm.toLowerCase();
       return (
-        order.id?.toLowerCase().includes(searchLower) ||
-        order.customerName?.toLowerCase().includes(searchLower) ||
-        order.paymentMethod?.toLowerCase().includes(searchLower)
+        order.id?.toLowerCase().includes(term) ||
+        order.customerName?.toLowerCase().includes(term) ||
+        order.items?.some((item) => item.name?.toLowerCase().includes(term)) ||
+        order.paymentMethod?.toLowerCase().includes(term)
       );
     }
 
     return true;
   });
 
-  // Format date for display
+  // Format date
   const formatDate = (date) => {
     if (!date) return "N/A";
-
     try {
-      const dateObj = date instanceof Date ? date : new Date(date);
-      return dateObj.toLocaleDateString("en-PH", {
+      return date.toLocaleDateString("en-PH", {
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -242,165 +159,104 @@ export default function CustomerTransactionHistory() {
     }
   };
 
-  // Get status badge class
-  const getStatusBadgeClass = (status) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return "badge-pending";
-      case ORDER_STATUS.PROCESSING:
-        return "badge-processing";
-      case ORDER_STATUS.READY:
-        return "badge-ready";
-      case ORDER_STATUS.SHIPPED:
-        return "badge-shipped";
-      case ORDER_STATUS.DELIVERED:
-        return "badge-delivered";
-      case ORDER_STATUS.CANCELLED:
-        return "badge-cancelled";
-      default:
-        return "badge-default";
-    }
-  };
-
-  // Get status icon
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return faClock;
-      case ORDER_STATUS.PROCESSING:
-        return faClock;
-      case ORDER_STATUS.READY:
-        return faBoxOpen;
-      case ORDER_STATUS.SHIPPED:
-        return faTruck;
-      case ORDER_STATUS.DELIVERED:
-        return faCheckDouble;
-      case ORDER_STATUS.CANCELLED:
-        return faTimesCircle;
-      default:
-        return faQuestionCircle;
-    }
-  };
-
-  // Get status text
-  const getStatusText = (status) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return "Pending Approval";
-      case ORDER_STATUS.PROCESSING:
-        return "Processing";
-      case ORDER_STATUS.READY:
-        return "Ready for Pickup";
-      case ORDER_STATUS.SHIPPED:
-        return "Shipped";
-      case ORDER_STATUS.DELIVERED:
-        return "Delivered";
-      case ORDER_STATUS.CANCELLED:
-        return "Cancelled";
-      default:
-        return status;
-    }
-  };
-
-  // Get status description
-  const getStatusDescription = (status, order) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return "Your order is waiting for approval from our team.";
-      case ORDER_STATUS.PROCESSING:
-        return "Your order has been approved and is being prepared.";
-      case ORDER_STATUS.READY:
-        if (order.deliveryMethod === "pickup") {
-          return "Your order is ready for pickup at our store.";
-        } else {
-          return "Your order is ready and will be shipped soon.";
-        }
-      case ORDER_STATUS.SHIPPED:
-        return "Your order is on its way to you!";
-      case ORDER_STATUS.DELIVERED:
-        return "Your order has been delivered. Thank you for shopping with us!";
-      case ORDER_STATUS.CANCELLED:
-        return "This order has been cancelled.";
-      default:
-        return "";
-    }
-  };
-
-  // Get estimated time for status
-  const getEstimatedTime = (status) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return "Usually approved within 24 hours";
-      case ORDER_STATUS.PROCESSING:
-        return "1-2 business days";
-      case ORDER_STATUS.READY:
-        return "Ready now";
-      case ORDER_STATUS.SHIPPED:
-        return "1-3 business days";
-      case ORDER_STATUS.DELIVERED:
-        return "Completed";
-      default:
-        return "";
-    }
-  };
-
-  // Print receipt function
+  // WORKING PRINT FUNCTION
   const printReceipt = (order) => {
-    const printWindow = window.open("", "_blank");
-    printWindow.document.write(`
-      <html>
+    try {
+      // Create a simple HTML receipt
+      const receiptHTML = `
+        <!DOCTYPE html>
+        <html>
         <head>
-          <title>Receipt - Order #${order.id}</title>
+          <title>Receipt - Order ${order.id}</title>
+          <meta charset="utf-8">
           <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
-            .receipt { max-width: 400px; margin: 0 auto; }
-            .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
-            .info { margin-bottom: 20px; }
-            .items { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-            .items th { border-bottom: 1px solid #000; padding: 8px; text-align: left; }
-            .items td { padding: 8px; border-bottom: 1px solid #ddd; }
-            .total { text-align: right; font-weight: bold; margin-top: 20px; }
-            .footer { text-align: center; margin-top: 30px; font-size: 12px; color: #666; }
-            .status-badge {
-              padding: 5px 10px;
-              border-radius: 15px;
-              font-size: 0.9em;
-              font-weight: 500;
-              display: inline-block;
-              margin-top: 5px;
+            body {
+              font-family: 'Courier New', monospace;
+              font-size: 14px;
+              margin: 20px;
+              padding: 0;
             }
-            .status-pending { background: #fff3cd; color: #856404; }
-            .status-processing { background: #cce5ff; color: #004085; }
-            .status-ready { background: #d4edda; color: #155724; }
-            .status-shipped { background: #d1ecf1; color: #0c5460; }
-            .status-delivered { background: #d4edda; color: #155724; }
-            .status-cancelled { background: #f8d7da; color: #721c24; }
+            .receipt {
+              max-width: 300px;
+              margin: 0 auto;
+              border: 1px solid #ccc;
+              padding: 15px;
+            }
+            .header {
+              text-align: center;
+              border-bottom: 2px dashed #000;
+              padding-bottom: 10px;
+              margin-bottom: 15px;
+            }
+            .header h1 {
+              margin: 0 0 5px 0;
+              font-size: 18px;
+            }
+            .info {
+              margin: 10px 0;
+            }
+            .row {
+              display: flex;
+              justify-content: space-between;
+              margin: 3px 0;
+            }
+            .items {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 15px 0;
+            }
+            .items th {
+              text-align: left;
+              border-bottom: 1px dashed #000;
+              padding: 5px 0;
+            }
+            .items td {
+              padding: 3px 0;
+              border-bottom: 1px dashed #ddd;
+            }
+            .total {
+              border-top: 2px solid #000;
+              margin-top: 15px;
+              padding-top: 10px;
+              font-weight: bold;
+            }
+            .footer {
+              text-align: center;
+              margin-top: 20px;
+              font-size: 12px;
+              color: #666;
+            }
           </style>
         </head>
         <body>
           <div class="receipt">
             <div class="header">
-              <h2>ORDER RECEIPT</h2>
-              <p>Order #${order.id}</p>
-              <p>Date: ${formatDate(order.createdAt)}</p>
-              <span class="status-badge status-${order.status}">
-                ${getStatusText(order.status)}
-              </span>
+              <h1>ORDER RECEIPT</h1>
+              <div>Freddie Food Wholesaling</div>
+              <div>Contact: 09855007680</div>
             </div>
             
             <div class="info">
-              <p><strong>Customer:</strong> ${order.customerName}</p>
-              <p><strong>Payment Method:</strong> ${order.paymentMethod}</p>
-              <p><strong>Status:</strong> ${getStatusText(order.status)}</p>
-              ${
-                order.deliveryMethod
-                  ? `<p><strong>Delivery:</strong> ${
-                      order.deliveryMethod === "delivery"
-                        ? "Delivery"
-                        : "Pickup"
-                    }</p>`
-                  : ""
-              }
+              <div class="row">
+                <span>Receipt No:</span>
+                <span>${order.id ? order.id.slice(-8) : "N/A"}</span>
+              </div>
+              <div class="row">
+                <span>Date:</span>
+                <span>${formatDate(order.createdAt)}</span>
+              </div>
+              <div class="row">
+                <span>Customer:</span>
+                <span>${order.customerName || "Customer"}</span>
+              </div>
+              <div class="row">
+                <span>Status:</span>
+                <span>${order.status}</span>
+              </div>
+              <div class="row">
+                <span>Payment:</span>
+                <span>${order.paymentMethod || "Cash"}</span>
+              </div>
             </div>
             
             <table class="items">
@@ -413,102 +269,297 @@ export default function CustomerTransactionHistory() {
                 </tr>
               </thead>
               <tbody>
-                ${
-                  order.items
-                    ?.map(
-                      (item) => `
+                ${(order.items || [])
+                  .map(
+                    (item) => `
                   <tr>
-                    <td>${item.name}</td>
-                    <td>${item.quantity}</td>
-                    <td>₱${item.price?.toFixed(2)}</td>
-                    <td>₱${(item.price * item.quantity).toFixed(2)}</td>
+                    <td>${item.name || "Item"}</td>
+                    <td>${item.quantity || 0}</td>
+                    <td>₱${(item.price || 0).toFixed(2)}</td>
+                    <td>₱${((item.price || 0) * (item.quantity || 0)).toFixed(
+                      2
+                    )}</td>
                   </tr>
                 `
-                    )
-                    .join("") || ""
-                }
+                  )
+                  .join("")}
               </tbody>
             </table>
             
             <div class="total">
-              <p>Total Items: ${order.totalItems || 0}</p>
-              <p>Total Amount: ₱${order.totalAmount?.toFixed(2) || "0.00"}</p>
+              <div class="row">
+                <span>Total Amount:</span>
+                <span>₱${order.totalAmount?.toFixed(2) || "0.00"}</span>
+              </div>
               ${
                 order.paymentMethod === "credit"
                   ? `
-                <p>Paid: ₱${order.paidAmount?.toFixed(2) || "0.00"}</p>
-                <p>Remaining: ₱${
-                  order.remainingBalance?.toFixed(2) || "0.00"
-                }</p>
+                <div class="row">
+                  <span>Paid Amount:</span>
+                  <span>₱${order.paidAmount?.toFixed(2) || "0.00"}</span>
+                </div>
+                <div class="row">
+                  <span>Remaining Balance:</span>
+                  <span>₱${order.remainingBalance?.toFixed(2) || "0.00"}</span>
+                </div>
               `
                   : ""
               }
             </div>
             
             <div class="footer">
-              <p>Thank you for your order!</p>
-              <p>Generated on ${new Date().toLocaleDateString()}</p>
+              <div>Thank you for your business!</div>
+              <div>Generated on: ${new Date().toLocaleString()}</div>
             </div>
           </div>
+          <script>
+            // Auto-print after the page loads
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
+              }, 500);
+            };
+          </script>
         </body>
-      </html>
-    `);
+        </html>
+      `;
 
-    printWindow.document.close();
-    printWindow.print();
+      // Try to open new window for printing
+      const printWindow = window.open();
+      if (!printWindow) {
+        alert(
+          "Please allow pop-ups to print receipts. Showing receipt here instead."
+        );
+        // Fallback: Create a div to show receipt
+        const receiptDiv = document.createElement("div");
+        receiptDiv.innerHTML = receiptHTML;
+        document.body.appendChild(receiptDiv);
+        return;
+      }
+
+      // Write the HTML content
+      printWindow.document.open();
+      printWindow.document.write(receiptHTML);
+      printWindow.document.close();
+    } catch (err) {
+      console.error("Error printing receipt:", err);
+      // Fallback: Show receipt in alert
+      let receiptText = `ORDER RECEIPT\n`;
+      receiptText += `================\n`;
+      receiptText += `Order: ${order.id}\n`;
+      receiptText += `Date: ${formatDate(order.createdAt)}\n`;
+      receiptText += `Customer: ${order.customerName || "Customer"}\n`;
+      receiptText += `Status: ${order.status}\n`;
+      receiptText += `Payment: ${order.paymentMethod || "Cash"}\n\n`;
+      receiptText += `Items:\n`;
+
+      (order.items || []).forEach((item) => {
+        receiptText += `${item.name} x${item.quantity} = ₱${(
+          (item.price || 0) * (item.quantity || 0)
+        ).toFixed(2)}\n`;
+      });
+
+      receiptText += `\nTotal: ₱${order.totalAmount?.toFixed(2) || "0.00"}\n`;
+
+      if (order.paymentMethod === "credit") {
+        receiptText += `Paid: ₱${order.paidAmount?.toFixed(2) || "0.00"}\n`;
+        receiptText += `Remaining: ₱${
+          order.remainingBalance?.toFixed(2) || "0.00"
+        }\n`;
+      }
+
+      alert(receiptText);
+    }
+  };
+
+  // Get status badge class based on status
+  const getStatusBadgeClass = (status) => {
+    return `badge-${status}`;
+  };
+
+  // Get status icon
+  const getStatusIcon = (status) => {
+    switch (status) {
+      case "pending":
+        return faClock;
+      case "preparing":
+        return faClock;
+      case "ready":
+        return faBoxOpen;
+      case "out-for-delivery":
+        return faMotorcycle;
+      case "delivered":
+        return faCheckDouble;
+      case "completed":
+        return faCheckDouble;
+      case "cancelled":
+        return faTimesCircle;
+      default:
+        return faClock;
+    }
+  };
+
+  // Get status text
+  const getStatusText = (status) => {
+    switch (status) {
+      case "pending":
+        return "Pending";
+      case "preparing":
+        return "Preparing";
+      case "ready":
+        return "Ready";
+      case "out-for-delivery":
+        return "Out for Delivery";
+      case "delivered":
+        return "Delivered";
+      case "completed":
+        return "Completed";
+      case "cancelled":
+        return "Cancelled";
+      default:
+        return status;
+    }
   };
 
   // Calculate order summary
   const calculateOrderSummary = (order) => {
     const items = order.items || [];
-    const itemCount = items.length;
-    const totalItems = items.reduce(
-      (sum, item) => sum + (item.quantity || 0),
-      0
-    );
-
     return {
-      itemCount,
-      totalItems,
+      itemCount: items.length,
+      totalItems: items.reduce((sum, item) => sum + (item.quantity || 0), 0),
     };
   };
 
-  // Get status progress percentage
-  const getStatusProgress = (status) => {
-    switch (status) {
-      case ORDER_STATUS.PENDING:
-        return 20;
-      case ORDER_STATUS.PROCESSING:
-        return 40;
-      case ORDER_STATUS.READY:
-        return 60;
-      case ORDER_STATUS.SHIPPED:
-        return 80;
-      case ORDER_STATUS.DELIVERED:
-        return 100;
-      case ORDER_STATUS.CANCELLED:
-        return 0;
-      default:
-        return 0;
+  // Handle bad order report submission - UPDATED VERSION WITH FIX
+  const handleBadOrderReportSubmit = async (reportData) => {
+    try {
+      console.log("Submitting bad order report:", reportData);
+
+      if (!selectedOrderForReport) {
+        alert("No order selected for report.");
+        return;
+      }
+
+      // Filter only items with reportedQuantity > 0
+      const reportedItems = reportData.items.filter(
+        (item) => item.reportedQuantity > 0
+      );
+
+      // Get item prices from the original order
+      const itemsWithPrices = reportedItems.map((item) => {
+        const originalItem = selectedOrderForReport.items?.find(
+          (oi) => oi.id === item.id
+        );
+        return {
+          id: item.id,
+          name: item.name,
+          price: originalItem?.price || 0,
+          quantity: item.quantity,
+          reportedQuantity: item.reportedQuantity,
+          issue: item.issue,
+        };
+      });
+
+      // Prepare report data for Firestore
+      const firestoreReportData = {
+        // Report details
+        reason: reportData.reason,
+        description: reportData.description,
+        items: itemsWithPrices,
+
+        // Attachments - FIXED: Map the 'url' property, not 'preview'
+        attachments: reportData.attachments.map((att) => ({
+          name: att.name,
+          size: att.size,
+          type: att.type,
+          url: att.url, // <--- THIS IS THE FIX (was att.preview)
+        })),
+
+        // Customer information
+        customerId: user?.uid,
+        customerName:
+          selectedOrderForReport?.customerName ||
+          user?.displayName ||
+          "Customer",
+        customerEmail: user?.email,
+        customerPhone: selectedOrderForReport?.customerPhone || "",
+        contactPreference: reportData.contactPreference || "email",
+
+        // Order information
+        orderId: selectedOrderForReport?.id,
+        orderDate: selectedOrderForReport?.createdAt || serverTimestamp(),
+        orderTotal: selectedOrderForReport?.totalAmount || 0,
+
+        // Customer's requested action
+        requestedAction: reportData.requestedAction || "replace",
+
+        // Status and timestamps
+        status: "pending_review",
+        submittedAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      console.log("Saving to Firestore:", firestoreReportData);
+
+      // Save the report to Firestore
+      const reportRef = await addDoc(
+        collection(db, "badOrderReports"),
+        firestoreReportData
+      );
+      console.log("Report saved with ID:", reportRef.id);
+
+      // Update the order to mark it as having a bad order
+      if (selectedOrderForReport?.id) {
+        try {
+          const orderRef = doc(db, "orders", selectedOrderForReport.id);
+
+          await updateDoc(orderRef, {
+            hasBadOrder: true,
+            badOrders: arrayUnion({
+              reportId: reportRef.id,
+              status: "pending_review",
+              submittedAt: new Date(), // Use client time for arrayUnion
+              reason: reportData.reason,
+              description: reportData.description,
+              requestedAction: reportData.requestedAction,
+              items: itemsWithPrices,
+              contactPreference: reportData.contactPreference,
+              // Store summary of attachments in the order doc too (optional)
+              attachmentCount: reportData.attachments.length,
+            }),
+            updatedAt: serverTimestamp(),
+          });
+          console.log("Order updated successfully");
+        } catch (orderError) {
+          console.error("Error updating order:", orderError);
+          // Continue even if order update fails
+        }
+      }
+
+      alert(
+        "Thank you for reporting the issue! Our team will review it within 24-48 hours and contact you."
+      );
+      setShowBadOrderModal(false);
+      setSelectedOrderForReport(null);
+    } catch (error) {
+      console.error("Error submitting bad order report:", error);
+      alert("Failed to submit report. Please try again.");
     }
   };
 
-  // Get next expected status
-  const getNextStatus = (currentStatus) => {
-    switch (currentStatus) {
-      case ORDER_STATUS.PENDING:
-        return "Processing";
-      case ORDER_STATUS.PROCESSING:
-        return "Ready";
-      case ORDER_STATUS.READY:
-        return currentUser.deliveryMethod === "delivery"
-          ? "Shipped"
-          : "Delivered";
-      case ORDER_STATUS.SHIPPED:
-        return "Delivered";
-      default:
-        return "";
+  // Check if order is eligible for bad order report
+  const isOrderEligibleForReport = (order) => {
+    // Only allow reports for orders that are delivered/completed within the last 7 days
+    if (!["delivered", "completed"].includes(order.status)) {
+      return false;
     }
+
+    const orderDate = order.createdAt;
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+    return orderDate >= sevenDaysAgo;
   };
 
   return (
@@ -519,84 +570,21 @@ export default function CustomerTransactionHistory() {
           isCollapsed ? "collapsed" : ""
         }`}
       >
-        <Header />
+        <CustomerHeader />
 
         <div className="transactions-content">
           <div className="page-header">
             <h1>My Orders</h1>
-            <p>Track your order history and status</p>
+            <p>View your order history and track current orders</p>
           </div>
 
-          {/* Customer Statistics */}
-          <div className="customer-stats">
-            <div className="stat-card total-orders">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faReceipt} />
-              </div>
-              <div className="stat-info">
-                <h3>Total Orders</h3>
-                <p className="stat-number">{stats.totalOrders}</p>
-              </div>
-            </div>
-
-            <div className="stat-card total-spent">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faCreditCard} />
-              </div>
-              <div className="stat-info">
-                <h3>Total Spent</h3>
-                <p className="stat-number">₱{stats.totalSpent.toFixed(2)}</p>
-              </div>
-            </div>
-
-            <div className="stat-card pending-orders">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faClock} />
-              </div>
-              <div className="stat-info">
-                <h3>Pending</h3>
-                <p className="stat-number">{stats.pendingOrders}</p>
-              </div>
-            </div>
-
-            <div className="stat-card processing-orders">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faClock} />
-              </div>
-              <div className="stat-info">
-                <h3>Processing</h3>
-                <p className="stat-number">{stats.processingOrders}</p>
-              </div>
-            </div>
-
-            <div className="stat-card ready-orders">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faBoxOpen} />
-              </div>
-              <div className="stat-info">
-                <h3>Ready</h3>
-                <p className="stat-number">{stats.readyOrders}</p>
-              </div>
-            </div>
-
-            <div className="stat-card delivered-orders">
-              <div className="stat-icon">
-                <FontAwesomeIcon icon={faCheckDouble} />
-              </div>
-              <div className="stat-info">
-                <h3>Delivered</h3>
-                <p className="stat-number">{stats.deliveredOrders}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Filters */}
+          {/* Filters Section */}
           <div className="customer-filters">
             <div className="search-box">
               <FontAwesomeIcon icon={faSearch} />
               <input
                 type="text"
-                placeholder="Search orders by ID or customer name..."
+                placeholder="Search orders..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -610,28 +598,13 @@ export default function CustomerTransactionHistory() {
                   onChange={(e) => setFilterStatus(e.target.value)}
                 >
                   <option value="all">All Status</option>
-                  <option value={ORDER_STATUS.PENDING}>Pending Approval</option>
-                  <option value={ORDER_STATUS.PROCESSING}>Processing</option>
-                  <option value={ORDER_STATUS.READY}>Ready</option>
-                  <option value={ORDER_STATUS.SHIPPED}>Shipped</option>
-                  <option value={ORDER_STATUS.DELIVERED}>Delivered</option>
-                  <option value={ORDER_STATUS.CANCELLED}>Cancelled</option>
-                  <option value="paid">Paid</option>
-                  <option value="unpaid">Unpaid</option>
-                </select>
-              </div>
-
-              <div className="filter-item">
-                <FontAwesomeIcon icon={faCalendar} />
-                <select
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                >
-                  <option value="all">All Time</option>
-                  <option value="today">Today</option>
-                  <option value="yesterday">Yesterday</option>
-                  <option value="week">Past Week</option>
-                  <option value="month">Past Month</option>
+                  <option value="pending">Pending</option>
+                  <option value="preparing">Preparing</option>
+                  <option value="ready">Ready</option>
+                  <option value="out-for-delivery">Out for Delivery</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
                 </select>
               </div>
             </div>
@@ -643,19 +616,20 @@ export default function CustomerTransactionHistory() {
               <div className="loading">
                 <p>Loading your orders...</p>
               </div>
+            ) : error ? (
+              <div className="no-orders">
+                <p>{error}</p>
+              </div>
             ) : filteredOrders.length === 0 ? (
               <div className="no-orders">
-                <FontAwesomeIcon icon={faReceipt} size="3x" />
-                <p>No orders found matching your criteria</p>
-                {(searchTerm ||
-                  filterStatus !== "all" ||
-                  dateFilter !== "all") && (
+                <FontAwesomeIcon icon={faShoppingCart} size="3x" />
+                <p>No orders found</p>
+                {(searchTerm || filterStatus !== "all") && (
                   <button
-                    className="clear-filters"
+                    className="clear-filters-btn"
                     onClick={() => {
                       setSearchTerm("");
                       setFilterStatus("all");
-                      setDateFilter("all");
                     }}
                   >
                     Clear Filters
@@ -665,8 +639,7 @@ export default function CustomerTransactionHistory() {
             ) : (
               filteredOrders.map((order) => {
                 const summary = calculateOrderSummary(order);
-                const progress = getStatusProgress(order.status);
-                const nextStatus = getNextStatus(order.status);
+                const canReportIssue = isOrderEligibleForReport(order);
 
                 return (
                   <div
@@ -681,6 +654,11 @@ export default function CustomerTransactionHistory() {
                         <div className="order-id-number">
                           <FontAwesomeIcon icon={faReceipt} />
                           <strong>Order #{order.id.substring(0, 8)}</strong>
+                          {order.deliveryMethod === "delivery" && (
+                            <span className="delivery-badge">
+                              <FontAwesomeIcon icon={faMotorcycle} /> Delivery
+                            </span>
+                          )}
                         </div>
                         <span
                           className={`status-badge ${getStatusBadgeClass(
@@ -694,25 +672,6 @@ export default function CustomerTransactionHistory() {
                       <div className="order-date">
                         <FontAwesomeIcon icon={faCalendar} />
                         {formatDate(order.createdAt)}
-                      </div>
-                    </div>
-
-                    <div className="order-progress">
-                      <div className="progress-bar">
-                        <div
-                          className="progress-fill"
-                          style={{ width: `${progress}%` }}
-                        ></div>
-                      </div>
-                      <div className="progress-labels">
-                        <span className="current-status">
-                          {getStatusText(order.status)}
-                        </span>
-                        {nextStatus && (
-                          <span className="next-status">
-                            Next: {nextStatus}
-                          </span>
-                        )}
                       </div>
                     </div>
 
@@ -740,14 +699,18 @@ export default function CustomerTransactionHistory() {
                           <FontAwesomeIcon
                             icon={
                               order.deliveryMethod === "delivery"
-                                ? faTruck
+                                ? faMotorcycle
                                 : faStore
                             }
                           />
                           <div>
-                            <span>Delivery:</span>
+                            <span>Type:</span>
                             <strong
-                              className={`delivery-method ${order.deliveryMethod}`}
+                              className={`delivery-type ${
+                                order.deliveryMethod === "delivery"
+                                  ? "delivery"
+                                  : "pickup"
+                              }`}
                             >
                               {order.deliveryMethod === "delivery"
                                 ? "Delivery"
@@ -763,41 +726,11 @@ export default function CustomerTransactionHistory() {
                               className={`payment-method ${order.paymentMethod}`}
                             >
                               {order.paymentMethod?.charAt(0).toUpperCase() +
-                                order.paymentMethod?.slice(1)}
+                                order.paymentMethod?.slice(1) || "Cash"}
                             </strong>
                           </div>
                         </div>
                       </div>
-
-                      {order.paymentMethod === "credit" && (
-                        <div className="credit-info">
-                          <div className="balance-info">
-                            <span>
-                              <strong>Paid:</strong> ₱
-                              {order.paidAmount?.toFixed(2) || "0.00"}
-                            </span>
-                            <span>
-                              <strong>Remaining:</strong> ₱
-                              {order.remainingBalance?.toFixed(2) || "0.00"}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="order-status-info">
-                      <div className="status-description">
-                        <FontAwesomeIcon icon={faInfoCircle} />
-                        <span>{getStatusDescription(order.status, order)}</span>
-                      </div>
-                      {getEstimatedTime(order.status) && (
-                        <div className="estimated-time">
-                          <FontAwesomeIcon icon={faClock} />
-                          <span>
-                            Estimated: {getEstimatedTime(order.status)}
-                          </span>
-                        </div>
-                      )}
                     </div>
 
                     <div className="order-actions">
@@ -808,8 +741,7 @@ export default function CustomerTransactionHistory() {
                           setSelectedOrder(order);
                         }}
                       >
-                        <FontAwesomeIcon icon={faEye} />
-                        View Details
+                        <FontAwesomeIcon icon={faEye} /> View Details
                       </button>
                       <button
                         className="print-btn"
@@ -818,9 +750,21 @@ export default function CustomerTransactionHistory() {
                           printReceipt(order);
                         }}
                       >
-                        <FontAwesomeIcon icon={faPrint} />
-                        Print Receipt
+                        <FontAwesomeIcon icon={faPrint} /> Print Receipt
                       </button>
+                      {canReportIssue && (
+                        <button
+                          className="report-issue-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOrderForReport(order);
+                            setShowBadOrderModal(true);
+                          }}
+                        >
+                          <FontAwesomeIcon icon={faExclamationTriangle} />{" "}
+                          Report Issue
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -836,117 +780,114 @@ export default function CustomerTransactionHistory() {
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>
-                <FontAwesomeIcon icon={faReceipt} />
-                Order Details
+                <FontAwesomeIcon icon={faReceipt} /> Order Details
               </h2>
               <button
                 className="close-btn"
                 onClick={() => setSelectedOrder(null)}
               >
-                ×
+                <FontAwesomeIcon icon={faTimes} />
               </button>
             </div>
 
             <div className="modal-body">
-              <div className="order-info-grid">
-                <div className="info-section">
-                  <h3>
-                    <FontAwesomeIcon icon={faUser} />
-                    Customer Information
-                  </h3>
-                  <div className="info-item">
-                    <span>Name:</span>
-                    <strong>{selectedOrder.customerName}</strong>
-                  </div>
-                  {selectedOrder.customerEmail && (
-                    <div className="info-item">
-                      <span>Email:</span>
-                      <span>{selectedOrder.customerEmail}</span>
-                    </div>
-                  )}
-                  {selectedOrder.customerPhone && (
-                    <div className="info-item">
-                      <span>Phone:</span>
-                      <span>{selectedOrder.customerPhone}</span>
-                    </div>
-                  )}
-                  {selectedOrder.customerAddress && (
-                    <div className="info-item">
-                      <span>Address:</span>
-                      <span>{selectedOrder.customerAddress}</span>
-                    </div>
-                  )}
+              <div className="info-section">
+                <h3>
+                  <FontAwesomeIcon icon={faUser} /> Customer Information
+                </h3>
+                <div className="info-item">
+                  <span>Name:</span>
+                  <strong>{selectedOrder.customerName || "Customer"}</strong>
                 </div>
+                {selectedOrder.customerEmail && (
+                  <div className="info-item">
+                    <span>Email:</span>
+                    <span>{selectedOrder.customerEmail}</span>
+                  </div>
+                )}
+                {selectedOrder.customerPhone && (
+                  <div className="info-item">
+                    <span>Phone:</span>
+                    <span>{selectedOrder.customerPhone}</span>
+                  </div>
+                )}
+                {selectedOrder.customerAddress && (
+                  <div className="info-item">
+                    <span>Address:</span>
+                    <span>{selectedOrder.customerAddress}</span>
+                  </div>
+                )}
+              </div>
 
-                <div className="info-section">
-                  <h3>
-                    <FontAwesomeIcon icon={faReceipt} />
-                    Order Information
-                  </h3>
-                  <div className="info-item">
-                    <span>Order ID:</span>
-                    <span>{selectedOrder.id}</span>
-                  </div>
-                  <div className="info-item">
-                    <span>Date Placed:</span>
-                    <span>{formatDate(selectedOrder.createdAt)}</span>
-                  </div>
-                  <div className="info-item">
-                    <span>Status:</span>
-                    <span
-                      className={`status-badge ${getStatusBadgeClass(
-                        selectedOrder.status
-                      )}`}
-                    >
-                      <FontAwesomeIcon
-                        icon={getStatusIcon(selectedOrder.status)}
-                      />
-                      {getStatusText(selectedOrder.status)}
-                    </span>
-                  </div>
-                  <div className="info-item">
-                    <span>Delivery Method:</span>
-                    <span
-                      className={`delivery-method ${selectedOrder.deliveryMethod}`}
-                    >
-                      <FontAwesomeIcon
-                        icon={
-                          selectedOrder.deliveryMethod === "delivery"
-                            ? faTruck
-                            : faStore
-                        }
-                      />
-                      {selectedOrder.deliveryMethod === "delivery"
-                        ? "Delivery"
-                        : "Pickup"}
-                    </span>
-                  </div>
-                  <div className="info-item">
-                    <span>Payment Method:</span>
-                    <span
-                      className={`payment-method ${selectedOrder.paymentMethod}`}
-                    >
-                      {selectedOrder.paymentMethod === "credit"
-                        ? "Credit"
-                        : "Cash"}
-                    </span>
-                  </div>
-                  <div className="info-item">
-                    <span>Payment Status:</span>
-                    <span
-                      className={`payment-status ${selectedOrder.paymentStatus}`}
-                    >
-                      {selectedOrder.paymentStatus}
-                    </span>
-                  </div>
+              <div className="info-section">
+                <h3>
+                  <FontAwesomeIcon icon={faReceipt} /> Order Information
+                </h3>
+                <div className="info-item">
+                  <span>Order ID:</span>
+                  <span>{selectedOrder.id}</span>
+                </div>
+                <div className="info-item">
+                  <span>Date Placed:</span>
+                  <span>{formatDate(selectedOrder.createdAt)}</span>
+                </div>
+                <div className="info-item">
+                  <span>Status:</span>
+                  <span
+                    className={`status-badge ${getStatusBadgeClass(
+                      selectedOrder.status
+                    )}`}
+                  >
+                    <FontAwesomeIcon
+                      icon={getStatusIcon(selectedOrder.status)}
+                    />
+                    {getStatusText(selectedOrder.status)}
+                  </span>
+                </div>
+                <div className="info-item">
+                  <span>Order Type:</span>
+                  <span
+                    className={`order-type ${
+                      selectedOrder.deliveryMethod === "delivery"
+                        ? "delivery"
+                        : "pickup"
+                    }`}
+                  >
+                    <FontAwesomeIcon
+                      icon={
+                        selectedOrder.deliveryMethod === "delivery"
+                          ? faMotorcycle
+                          : faStore
+                      }
+                    />
+                    {selectedOrder.deliveryMethod === "delivery"
+                      ? "Delivery"
+                      : "Pickup"}
+                  </span>
+                </div>
+                <div className="info-item">
+                  <span>Payment Method:</span>
+                  <span
+                    className={`payment-method ${selectedOrder.paymentMethod}`}
+                  >
+                    {selectedOrder.paymentMethod === "credit"
+                      ? "Credit"
+                      : "Cash"}
+                  </span>
+                </div>
+                <div className="info-item">
+                  <span>Payment Status:</span>
+                  <span
+                    className={`payment-status ${selectedOrder.paymentStatus}`}
+                  >
+                    {selectedOrder.paymentStatus}
+                  </span>
                 </div>
               </div>
 
-              {/* Order Items */}
               <div className="order-items-section">
                 <h3>
-                  <FontAwesomeIcon icon={faBoxOpen} />
-                  Order Items
+                  <FontAwesomeIcon icon={faBoxOpen} /> Order Items
                 </h3>
                 <table className="items-table">
                   <thead>
@@ -1008,52 +949,6 @@ export default function CustomerTransactionHistory() {
                 </table>
               </div>
 
-              {/* Status History */}
-              {selectedOrder.statusHistory &&
-                selectedOrder.statusHistory.length > 0 && (
-                  <div className="status-history">
-                    <h3>
-                      <FontAwesomeIcon icon={faHistory} />
-                      Status History
-                    </h3>
-                    <div className="timeline">
-                      {selectedOrder.statusHistory.map((history, index) => (
-                        <div key={index} className="timeline-item">
-                          <div className="timeline-marker"></div>
-                          <div className="timeline-content">
-                            <div className="timeline-header">
-                              <span
-                                className={`status ${getStatusBadgeClass(
-                                  history.status
-                                )}`}
-                              >
-                                {getStatusText(history.status)}
-                              </span>
-                              <span className="time">
-                                {formatDate(history.timestamp)}
-                              </span>
-                            </div>
-                            {history.note && (
-                              <p className="timeline-note">{history.note}</p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-              {/* Order Notes */}
-              {selectedOrder.orderNotes && (
-                <div className="order-notes">
-                  <h3>
-                    <FontAwesomeIcon icon={faReceipt} />
-                    Order Notes
-                  </h3>
-                  <p>{selectedOrder.orderNotes}</p>
-                </div>
-              )}
-
               <div className="modal-actions">
                 <button
                   className="print-receipt-btn"
@@ -1062,9 +957,21 @@ export default function CustomerTransactionHistory() {
                     setSelectedOrder(null);
                   }}
                 >
-                  <FontAwesomeIcon icon={faPrint} />
-                  Print Receipt
+                  <FontAwesomeIcon icon={faPrint} /> Print Receipt
                 </button>
+                {isOrderEligibleForReport(selectedOrder) && (
+                  <button
+                    className="report-issue-btn"
+                    onClick={() => {
+                      setSelectedOrderForReport(selectedOrder);
+                      setSelectedOrder(null);
+                      setShowBadOrderModal(true);
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faExclamationTriangle} /> Report
+                    Issue
+                  </button>
+                )}
                 <button
                   className="close-modal-btn"
                   onClick={() => setSelectedOrder(null)}
@@ -1075,6 +982,18 @@ export default function CustomerTransactionHistory() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Bad Order Report Modal */}
+      {showBadOrderModal && (
+        <CustomerBadOrderModal
+          order={selectedOrderForReport}
+          onClose={() => {
+            setShowBadOrderModal(false);
+            setSelectedOrderForReport(null);
+          }}
+          onSubmitReport={handleBadOrderReportSubmit}
+        />
       )}
     </div>
   );

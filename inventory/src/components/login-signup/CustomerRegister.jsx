@@ -78,7 +78,7 @@ export default function CustomerRegister() {
       await setDoc(doc(db, "users", user.uid), {
         email: user.email.toLowerCase(),
         displayName: displayName.trim(),
-        role: "customer", // Direct customer role, no approval needed
+        role: "customer",
         userType: "customer",
         isActive: true,
         createdAt: new Date(),
@@ -89,14 +89,17 @@ export default function CustomerRegister() {
         },
       });
 
-      // Auto-login after registration and redirect to orders page
-      navigate("/orderspage", {
-        state: {
-          successMessage:
-            "Welcome! Your customer account has been created successfully.",
-          isNewCustomer: true,
-        },
-      });
+      // IMPORTANT: Give Firebase a moment to update auth state
+      setTimeout(() => {
+        // Redirect to CUSTOMER orders page (not staff orderspage)
+        navigate("/customer-orders", {
+          state: {
+            successMessage:
+              "Welcome! Your customer account has been created successfully.",
+            isNewCustomer: true,
+          },
+        });
+      }, 500);
     } catch (err) {
       console.error("Registration error:", err);
 
@@ -113,7 +116,6 @@ export default function CustomerRegister() {
       }
 
       setPrompt(errorMessage);
-    } finally {
       setLoading(false);
     }
   }

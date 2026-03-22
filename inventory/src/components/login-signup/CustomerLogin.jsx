@@ -30,11 +30,32 @@ export default function CustomerLogin() {
 
     if (userSnap.exists()) {
       const data = userSnap.data();
-      // Customers go directly to orders page
-      navigate("/orderspage");
+      const role = data.role;
+
+      console.log("Customer login - User role:", role);
+
+      // Check if this is actually a customer
+      if (role === "customer") {
+        // Redirect to customer dashboard
+        console.log("Redirecting customer to /customer-dashboard");
+        navigate("/customer-dashboard", {
+          state: {
+            successMessage: "Welcome back!",
+            isReturningCustomer: true,
+          },
+        });
+      } else {
+        // If someone with staff role tries to login via customer login
+        setError(
+          "This account is not a customer account. Please use the staff login."
+        );
+        await auth.signOut(); // Sign them out
+      }
     } else {
-      // This shouldn't happen for customers, but just in case
-      navigate("/orderspage");
+      // User document doesn't exist in Firestore
+      console.error("User document not found in Firestore");
+      setError("Account configuration error. Please contact support.");
+      await auth.signOut(); // Sign them out
     }
   };
 
@@ -43,14 +64,29 @@ export default function CustomerLogin() {
     setError("");
     setLoading(true);
 
+    // Basic validation
+    if (!email.trim() || !password.trim()) {
+      setError("Please enter both email and password.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const userCredential = await signInWithEmailAndPassword(
         auth,
         email,
         password
       );
-      await handleUserRedirect(userCredential.user);
+
+      console.log("Login successful, user:", userCredential.user.uid);
+
+      // Give Firebase a moment to update auth state
+      setTimeout(async () => {
+        await handleUserRedirect(userCredential.user);
+      }, 300);
     } catch (err) {
+      console.error("Login error:", err.code, err.message);
+
       let errorMessage = "Login failed. Please try again.";
 
       if (err.code === "auth/user-not-found") {
@@ -58,16 +94,19 @@ export default function CustomerLogin() {
       } else if (err.code === "auth/wrong-password") {
         errorMessage = "Incorrect password. Please try again.";
       } else if (err.code === "auth/invalid-credential") {
-        errorMessage =
-          "Invalid login credentials. Please check your email and password.";
+        errorMessage = "Invalid email or password.";
       } else if (err.code === "auth/too-many-requests") {
         errorMessage = "Too many failed attempts. Please try again later.";
       } else if (err.code === "auth/user-disabled") {
-        errorMessage = "This account has been disabled.";
+        errorMessage =
+          "This account has been disabled. Please contact support.";
+      } else if (err.code === "auth/invalid-email") {
+        errorMessage = "Please enter a valid email address.";
+      } else if (err.code === "auth/network-request-failed") {
+        errorMessage = "Network error. Please check your internet connection.";
       }
 
       setError(errorMessage);
-    } finally {
       setLoading(false);
     }
   };
@@ -109,6 +148,7 @@ export default function CustomerLogin() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 disabled={loading}
+                autoComplete="email"
               />
               <input
                 type={passwordReveal ? "text" : "password"}
@@ -117,6 +157,7 @@ export default function CustomerLogin() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 disabled={loading}
+                autoComplete="current-password"
               />
             </div>
 
@@ -147,6 +188,27 @@ export default function CustomerLogin() {
             </div>
 
             {error && <p className="prompt error">{error}</p>}
+
+            {/* Add information about what customer login provides */}
+            <div className="customer-info">
+              <p className="info-text">
+                <small>Customer login allows you to:</small>
+              </p>
+              <ul className="customer-features">
+                <li>
+                  <small>View your order history</small>
+                </li>
+                <li>
+                  <small>Track current orders</small>
+                </li>
+                <li>
+                  <small>Update your profile</small>
+                </li>
+                <li>
+                  <small>View transaction history</small>
+                </li>
+              </ul>
+            </div>
           </form>
         </div>
       </div>

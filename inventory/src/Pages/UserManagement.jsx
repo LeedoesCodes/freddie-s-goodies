@@ -38,6 +38,8 @@ import {
   faCheckCircle,
   faTimesCircle,
   faSync,
+  faUsers,
+  faUserTag,
 } from "@fortawesome/free-solid-svg-icons";
 import "../styles/userManagement.scss";
 
@@ -56,6 +58,9 @@ export default function UserManagement() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [passwordChangeStep, setPasswordChangeStep] = useState("idle");
   const [syncing, setSyncing] = useState(false);
+
+  // 1. New State for Tab Selection
+  const [activeTab, setActiveTab] = useState("employees"); // 'employees' or 'customers'
 
   // Form state
   const [formData, setFormData] = useState({
@@ -77,6 +82,7 @@ export default function UserManagement() {
 
   const [password, setPassword] = useState("");
 
+  // 2. Updated User Roles to include Customer for mapping purposes
   const userRoles = [
     {
       value: "admin",
@@ -84,8 +90,30 @@ export default function UserManagement() {
       icon: faUserShield,
       color: "#ef4444",
     },
-    { value: "developer", label: "Developer", icon: faCode, color: "#8b5cf6" },
-    { value: "employee", label: "Employee", icon: faUserTie, color: "#009feb" },
+    {
+      value: "developer",
+      label: "Developer",
+      icon: faCode,
+      color: "#8b5cf6",
+    },
+    {
+      value: "employee",
+      label: "Employee",
+      icon: faUserTie,
+      color: "#009feb",
+    },
+    {
+      value: "worker",
+      label: "Worker",
+      icon: faUserTie,
+      color: "#f59e0b",
+    },
+    {
+      value: "customer",
+      label: "Customer",
+      icon: faUserTag,
+      color: "#10b981", // Green for customers
+    },
   ];
 
   const departments = [
@@ -121,6 +149,7 @@ export default function UserManagement() {
   }, []);
 
   const getRoleInfo = (role) => {
+    // Default to 'customer' logic if role matches, otherwise fallback
     return userRoles.find((r) => r.value === role) || userRoles[2];
   };
 
@@ -209,11 +238,12 @@ export default function UserManagement() {
 
       setShowForm(false);
       setEditingUser(null);
+      // Reset form based on current tab
       setFormData({
         name: "",
         email: "",
         phone: "",
-        role: "employee",
+        role: activeTab === "customers" ? "customer" : "employee",
         department: "",
         position: "",
         status: "active",
@@ -286,8 +316,6 @@ export default function UserManagement() {
         status: newStatus,
         updatedAt: new Date(),
       });
-
-      // Removed the alert confirmation for status toggle
     } catch (error) {
       console.error("Error updating user status:", error);
       alert("Error updating user status. Please try again.");
@@ -296,13 +324,26 @@ export default function UserManagement() {
     }
   };
 
-  const filteredUsers = users.filter(
-    (user) =>
-      (user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        user.department?.toLowerCase().includes(searchTerm.toLowerCase())) &&
-      (filterRole === "all" || user.role === filterRole)
-  );
+  // 3. Updated Filter Logic to respect Tabs
+  const filteredUsers = users.filter((user) => {
+    // Determine if user is a customer
+    const isCustomer = user.role === "customer";
+
+    // Tab filtering
+    if (activeTab === "employees" && isCustomer) return false;
+    if (activeTab === "customers" && !isCustomer) return false;
+
+    // Search filtering
+    const matchesSearch =
+      user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.department?.toLowerCase().includes(searchTerm.toLowerCase());
+
+    // Role filtering (dropdown)
+    const matchesRole = filterRole === "all" || user.role === filterRole;
+
+    return matchesSearch && matchesRole;
+  });
 
   const getPermissionLabel = (key) => {
     const labels = {
@@ -332,7 +373,7 @@ export default function UserManagement() {
             <div className="header-title">
               <h1>User Management</h1>
             </div>
-            <p>Manage system users, and roles</p>
+            <p>Manage system users, employees, and customers</p>
             {syncing && (
               <div className="sync-indicator">
                 <FontAwesomeIcon icon={faSync} className="spinning" />
@@ -341,15 +382,49 @@ export default function UserManagement() {
             )}
           </div>
 
-          {/* Statistics Cards */}
+          {/* 4. Tab Navigation */}
+          <div className="user-tabs-container">
+            <button
+              className={`user-tab ${
+                activeTab === "employees" ? "active" : ""
+              }`}
+              onClick={() => {
+                setActiveTab("employees");
+                setFilterRole("all"); // Reset role filter on tab change
+              }}
+            >
+              <FontAwesomeIcon icon={faUserTie} /> Employees & Staff
+            </button>
+            <button
+              className={`user-tab ${
+                activeTab === "customers" ? "active" : ""
+              }`}
+              onClick={() => {
+                setActiveTab("customers");
+                setFilterRole("all");
+              }}
+            >
+              <FontAwesomeIcon icon={faUsers} /> Customers
+            </button>
+          </div>
+
+          {/* Statistics Cards - Dynamic based on activeTab */}
           <div className="stats-cards">
             <div className="stat-card">
               <div className="stat-icon total-users">
                 <FontAwesomeIcon icon={faUser} />
               </div>
               <div className="stat-info">
-                <h3>{users.length}</h3>
-                <p>Total Users</p>
+                <h3>
+                  {
+                    users.filter((u) =>
+                      activeTab === "customers"
+                        ? u.role === "customer"
+                        : u.role !== "customer"
+                    ).length
+                  }
+                </h3>
+                <p>Total {activeTab === "customers" ? "Customers" : "Staff"}</p>
               </div>
             </div>
             <div className="stat-card">
@@ -357,19 +432,31 @@ export default function UserManagement() {
                 <FontAwesomeIcon icon={faUserShield} />
               </div>
               <div className="stat-info">
-                <h3>{users.filter((u) => u.status === "active").length}</h3>
-                <p>Active Users</p>
+                <h3>
+                  {
+                    users.filter(
+                      (u) =>
+                        u.status === "active" &&
+                        (activeTab === "customers"
+                          ? u.role === "customer"
+                          : u.role !== "customer")
+                    ).length
+                  }
+                </h3>
+                <p>Active</p>
               </div>
             </div>
-            <div className="stat-card">
-              <div className="stat-icon admin-users">
-                <FontAwesomeIcon icon={faUserTie} />
+            {activeTab === "employees" && (
+              <div className="stat-card">
+                <div className="stat-icon admin-users">
+                  <FontAwesomeIcon icon={faUserTie} />
+                </div>
+                <div className="stat-info">
+                  <h3>{users.filter((u) => u.role === "admin").length}</h3>
+                  <p>Administrators</p>
+                </div>
               </div>
-              <div className="stat-info">
-                <h3>{users.filter((u) => u.role === "admin").length}</h3>
-                <p>Administrators</p>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Controls Bar */}
@@ -378,7 +465,9 @@ export default function UserManagement() {
               <FontAwesomeIcon icon={faSearch} className="search-icon" />
               <input
                 type="text"
-                placeholder="Search users by name, email, or department..."
+                placeholder={`Search ${
+                  activeTab === "customers" ? "customers" : "employees"
+                } by name...`}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -391,19 +480,32 @@ export default function UserManagement() {
                 className="role-filter"
               >
                 <option value="all">All Roles</option>
-                {userRoles.map((role) => (
-                  <option key={role.value} value={role.value}>
-                    {role.label}
-                  </option>
-                ))}
+                {/* 5. Filter dropdown options based on active tab */}
+                {userRoles
+                  .filter((role) =>
+                    activeTab === "customers"
+                      ? role.value === "customer"
+                      : role.value !== "customer"
+                  )
+                  .map((role) => (
+                    <option key={role.value} value={role.value}>
+                      {role.label}
+                    </option>
+                  ))}
               </select>
               <button
                 className="add-user-btn"
-                onClick={() => setShowForm(true)}
+                onClick={() => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    role: activeTab === "customers" ? "customer" : "employee",
+                  }));
+                  setShowForm(true);
+                }}
                 disabled={syncing}
               >
                 <FontAwesomeIcon icon={faPlus} />
-                Add User
+                Add {activeTab === "customers" ? "Customer" : "Employee"}
               </button>
             </div>
           </div>
@@ -417,14 +519,7 @@ export default function UserManagement() {
           ) : filteredUsers.length === 0 ? (
             <div className="no-users">
               <FontAwesomeIcon icon={faUser} size="3x" />
-              <p>No users found</p>
-              <button
-                className="add-user-btn"
-                onClick={() => setShowForm(true)}
-                disabled={syncing}
-              >
-                Add Your First User
-              </button>
+              <p>No {activeTab} found</p>
             </div>
           ) : (
             <div className="users-grid">
@@ -479,10 +574,6 @@ export default function UserManagement() {
                           <span className={`status-badge ${user.status}`}>
                             {user.status === "active" ? "Active" : "Inactive"}
                           </span>
-                          <FontAwesomeIcon
-                            icon={faExternalLinkAlt}
-                            className="name-link-icon"
-                          />
                         </h3>
                         <div className="user-meta">
                           <span
@@ -537,7 +628,6 @@ export default function UserManagement() {
                       </div>
                     </div>
                     <div className="user-actions">
-                      {/* Sliding Toggle Switch - Now without confirmation */}
                       <div className="toggle-switch">
                         <input
                           type="checkbox"
@@ -586,7 +676,7 @@ export default function UserManagement() {
           )}
         </div>
 
-        {/* User Form Modal - Keep the existing form */}
+        {/* User Form Modal */}
         {showForm && (
           <div className="modal-overlay">
             <div className="modal-content">
@@ -600,7 +690,7 @@ export default function UserManagement() {
                       name: "",
                       email: "",
                       phone: "",
-                      role: "employee",
+                      role: activeTab === "customers" ? "customer" : "employee",
                       department: "",
                       position: "",
                       status: "active",
@@ -680,7 +770,10 @@ export default function UserManagement() {
                     <select
                       value={formData.department}
                       onChange={(e) =>
-                        setFormData({ ...formData, department: e.target.value })
+                        setFormData({
+                          ...formData,
+                          department: e.target.value,
+                        })
                       }
                       disabled={syncing}
                     >
@@ -871,7 +964,8 @@ export default function UserManagement() {
                         name: "",
                         email: "",
                         phone: "",
-                        role: "employee",
+                        role:
+                          activeTab === "customers" ? "customer" : "employee",
                         department: "",
                         position: "",
                         status: "active",

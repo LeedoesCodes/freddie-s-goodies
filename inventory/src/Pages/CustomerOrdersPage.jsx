@@ -1,5 +1,5 @@
-// CustomerOrdersPage.jsx - UPDATED WITHOUT CUSTOMER INFO MODAL
-import React, { useState, useEffect } from "react";
+// CustomerOrdersPage.jsx
+import React, { useState, useEffect, useContext } from "react";
 import {
   collection,
   getDocs,
@@ -8,16 +8,18 @@ import {
   doc,
   updateDoc,
   addDoc,
+  getDoc,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "../Firebase/firebase";
-import Sidebar from "../components/UI/CustomerSidebar";
-import Header from "../components/UI/Headers";
+import CustomerSidebar from "../components/UI/CustomerSidebar";
+import CustomerHeader from "../components/UI/CustomerHeader";
 import { useSidebar } from "../context/SidebarContext";
-import FloatingCheckout from "../components/UI/FloatingCheckout";
+import { AuthContext } from "../context/AuthContext.jsx";
+import CustomerFloatingCheckout from "../components/UI/CustomerFloatingCheckout";
 import ProductSearch from "../components/products/ProductSearch";
 import OrderConfirmationDialog from "../components/UI/CustomerOrderConfirmationDialog";
-import SuccessAnimation from "../components/UI/SuccessAnimation";
+import SuccessAnimation from "../components/UI/CustomerSuccessAnimation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faSearch,
@@ -27,13 +29,12 @@ import {
   faUser,
   faClock,
   faCheckCircle,
-  faTruck,
-  faBoxOpen,
-  faEdit,
+  faExclamationCircle,
   faInfoCircle,
 } from "@fortawesome/free-solid-svg-icons";
 import { StockConverter } from "../components/products/utils/stockConverter";
 import "../styles/CustomerOrdersPage.scss";
+import { useNavigate } from "react-router-dom";
 
 // Normalize customer name for case-insensitive operations
 const normalizeCustomerName = (name) => {
@@ -54,23 +55,28 @@ const capitalizeCustomerName = (name) => {
 
 // Order status definitions
 const ORDER_STATUS = {
-  PENDING: "pending", // Waiting for approval
-  PROCESSING: "processing", // Approved, being prepared
-  READY: "ready", // Ready for pickup/delivery
-  SHIPPED: "shipped", // On the way
-  DELIVERED: "delivered", // Delivered to customer
-  CANCELLED: "cancelled", // Order cancelled
+  PENDING: "pending",
+  PROCESSING: "processing",
+  READY: "ready",
+  SHIPPED: "shipped",
+  DELIVERED: "delivered",
+  CANCELLED: "cancelled",
 };
 
 export default function CustomerOrdersPage() {
   const { isCollapsed } = useSidebar();
+  const { user } = useContext(AuthContext);
+  const navigate = useNavigate();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [cart, setCart] = useState({});
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [selectedPackagingType, setSelectedPackagingType] = useState("");
-  const [customerName, setCustomerName] = useState("");
+
+  // NEW: State for Product Type Filter
+  const [selectedProductType, setSelectedProductType] = useState("");
+
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
@@ -83,7 +89,24 @@ export default function CustomerOrdersPage() {
   const [customerDiscounts, setCustomerDiscounts] = useState([]);
   const [customerInfo, setCustomerInfo] = useState(null);
   const [orderNotes, setOrderNotes] = useState("");
-  const [deliveryMethod, setDeliveryMethod] = useState("pickup"); // pickup or delivery
+  const [deliveryMethod, setDeliveryMethod] = useState("pickup");
+  const [profileDataLoaded, setProfileDataLoaded] = useState(false);
+
+  // Get customer name from logged-in user
+  const getCustomerName = () => {
+    if (user) {
+      return user.displayName || user.email?.split("@")[0] || "Customer";
+    }
+    return "Customer";
+  };
+
+  const customerName = getCustomerName();
+
+  // Debug logging
+  useEffect(() => {
+    console.log("🔄 CustomerOrdersPage mounted");
+    console.log("👤 User:", user);
+  }, [user]);
 
   // Fetch categories from Firestore
   const fetchCategories = async () => {
@@ -128,85 +151,114 @@ export default function CustomerOrdersPage() {
     }
   };
 
-  // Fetch customer information when name changes
+  // Initial Data Fetch
+  useEffect(() => {
+    fetchProducts();
+  }, []);
+
+  // Fetch customer information
   useEffect(() => {
     const fetchCustomerInfo = async () => {
-      if (customerName && customerName !== "Walk-in Customer") {
+      if (user && user.uid) {
         try {
-          const normalizedName = normalizeCustomerName(customerName);
+          let userProfileData = null;
+          try {
+            const userDoc = await getDoc(doc(db, "users", user.uid));
+            if (userDoc.exists()) {
+              userProfileData = userDoc.data();
+            }
+          } catch (userError) {
+            console.warn("Could not fetch user profile data:", userError);
+          }
+
+          const normalizedEmail = normalizeCustomerName(user.email);
           const customersQuery = query(
             collection(db, "customers"),
-            where("nameLower", "==", normalizedName)
+            where("email", "==", normalizedEmail)
           );
-          const snapshot = await getDocs(customersQuery);
+          const customersSnapshot = await getDocs(customersQuery);
 
-          if (!snapshot.empty) {
-            const customerData = snapshot.docs[0].data();
-            const customerInfoData = {
-              name: customerData.name,
-              email: customerData.email || "",
-              phone: customerData.phone || "",
-              address: customerData.address || "",
-              totalOrders: customerData.totalOrders || 0,
-              totalSpent: customerData.totalSpent || 0,
-            };
-            setCustomerInfo(customerInfoData);
-
-            // Auto-fill contact info if available
-            setCustomerEmail(customerInfoData.email || "");
-            setCustomerPhone(customerInfoData.phone || "");
-            setCustomerAddress(customerInfoData.address || "");
-          } else {
-            setCustomerInfo(null);
-            setCustomerEmail("");
-            setCustomerPhone("");
-            setCustomerAddress("");
+          let customerData = {};
+          if (!customersSnapshot.empty) {
+            customerData = customersSnapshot.docs[0].data();
           }
+
+          const customerInfoData = {
+            name: customerData.name || customerName,
+            email: customerData.email || user.email,
+            phone: customerData.phone || "",
+            address: customerData.address || "",
+            totalOrders: customerData.totalOrders || 0,
+            totalSpent: customerData.totalSpent || 0,
+            profilePhone: userProfileData?.phone || "",
+            profileAddress: userProfileData?.address || "",
+            profileOrderNotes: userProfileData?.orderNotes || "",
+            profileDeliveryMethod: userProfileData?.deliveryMethod || "pickup",
+          };
+
+          setCustomerInfo(customerInfoData);
+          setProfileDataLoaded(!!userProfileData);
+
+          setCustomerEmail(customerInfoData.email || user.email);
+          setCustomerPhone(
+            customerInfoData.profilePhone || customerInfoData.phone || ""
+          );
+          setCustomerAddress(
+            customerInfoData.profileAddress || customerInfoData.address || ""
+          );
+          setOrderNotes(customerInfoData.profileOrderNotes || "");
+          setDeliveryMethod(customerInfoData.profileDeliveryMethod || "pickup");
         } catch (error) {
           console.error("Error fetching customer info:", error);
-          setCustomerInfo(null);
+          setCustomerInfo({
+            name: customerName,
+            email: user?.email || "",
+            phone: "",
+            address: "",
+            totalOrders: 0,
+            totalSpent: 0,
+          });
+          setCustomerEmail(user?.email || "");
+          setProfileDataLoaded(false);
         }
-      } else {
-        setCustomerInfo(null);
-        setCustomerEmail("");
-        setCustomerPhone("");
-        setCustomerAddress("");
       }
     };
 
-    fetchCustomerInfo();
-  }, [customerName]);
+    if (user) {
+      fetchCustomerInfo();
+    }
+  }, [user, customerName]);
 
-  // Fetch customer discounts when customer name changes
+  // Fetch customer discounts
   useEffect(() => {
-    const fetchCustomerDiscounts = async (customerName) => {
-      try {
-        const normalizedName = normalizeCustomerName(customerName);
-        const discountsQuery = query(
-          collection(db, "customerDiscounts"),
-          where("customerNameLower", "==", normalizedName)
-        );
-        const snapshot = await getDocs(discountsQuery);
+    const fetchCustomerDiscounts = async () => {
+      if (user && user.email) {
+        try {
+          const normalizedEmail = normalizeCustomerName(user.email);
+          const discountsQuery = query(
+            collection(db, "customerDiscounts"),
+            where("customerEmail", "==", normalizedEmail)
+          );
+          const snapshot = await getDocs(discountsQuery);
 
-        if (!snapshot.empty) {
-          setCustomerDiscounts(snapshot.docs[0].data().discounts || []);
-        } else {
+          if (!snapshot.empty) {
+            setCustomerDiscounts(snapshot.docs[0].data().discounts || []);
+          } else {
+            setCustomerDiscounts([]);
+          }
+        } catch (error) {
+          console.error("Error fetching customer discounts:", error);
           setCustomerDiscounts([]);
         }
-      } catch (error) {
-        console.error("Error fetching customer discounts:", error);
+      } else {
         setCustomerDiscounts([]);
       }
     };
 
-    if (customerName && customerName !== "Walk-in Customer") {
-      fetchCustomerDiscounts(customerName);
-    } else {
-      setCustomerDiscounts([]);
-    }
-  }, [customerName]);
+    fetchCustomerDiscounts();
+  }, [user]);
 
-  // Calculate discounted price for a product
+  // Calculate discounted price
   const getDiscountedPrice = (product) => {
     if (!customerDiscounts.length) return product.price;
 
@@ -237,7 +289,7 @@ export default function CustomerOrdersPage() {
     return Math.max(0, discountedPrice);
   };
 
-  // Product selection and quantity functions
+  // Cart Functions
   const toggleProduct = (id) => {
     const product = products.find((p) => p.id === id);
     const availableStock = StockConverter.getAvailableStock(product, products);
@@ -286,7 +338,6 @@ export default function CustomerOrdersPage() {
     }));
   };
 
-  // Remove item from cart
   const removeFromCart = (id) => {
     setCart((prev) => {
       const newCart = { ...prev };
@@ -295,30 +346,35 @@ export default function CustomerOrdersPage() {
     });
   };
 
-  // Handle quantity changes from confirmation dialog
   const handleDialogQuantityChange = (itemId, delta) => {
     changeQuantity(itemId, delta);
   };
 
-  // Handle remove item from confirmation dialog
   const handleDialogRemoveItem = (itemId) => {
     removeFromCart(itemId);
   };
 
-  // Updated search handler
-  const handleSearch = (term, category, unit = "", packagingType = "") => {
+  // Search & Filter
+  const handleSearch = (
+    term,
+    category,
+    unit = "",
+    packagingType = "",
+    type = ""
+  ) => {
     setSearchTerm(term.toLowerCase());
     setSelectedCategory(category);
     setSelectedPackagingType(packagingType);
+    setSelectedProductType(type); // Update type state
   };
 
   const clearAllFilters = () => {
     setSearchTerm("");
     setSelectedCategory("");
     setSelectedPackagingType("");
+    setSelectedProductType(""); // Clear type state
   };
 
-  // Simple totals calculation with discounts
   const getTotals = () => {
     let totalItems = 0;
     let totalAmount = 0;
@@ -339,7 +395,6 @@ export default function CustomerOrdersPage() {
 
   const { totalItems, totalAmount } = getTotals();
 
-  // Simple cart items for FloatingCheckout
   const cartItems = products
     .filter((p) => cart[p.id]?.checked)
     .map((p) => ({
@@ -353,23 +408,15 @@ export default function CustomerOrdersPage() {
       category: p.category,
     }));
 
-  // Checkout functions
   const handleCheckoutClick = () => {
     if (totalItems === 0) {
       alert("Please select some products first.");
       return;
     }
 
-    // Validate customer info for delivery
-    if (deliveryMethod === "delivery") {
-      if (!customerAddress.trim()) {
-        alert("Please provide a delivery address");
-        return;
-      }
-      if (!customerPhone.trim()) {
-        alert("Please provide a phone number for delivery");
-        return;
-      }
+    if (!user) {
+      alert("Please log in to place an order.");
+      return;
     }
 
     const orderItems = cartItems.map((item) => ({
@@ -378,17 +425,13 @@ export default function CustomerOrdersPage() {
       price: item.discountedPrice,
       discountedPrice: item.discountedPrice,
       quantity: item.quantity,
-      subtotal: item.subtotal,
+      subtotal: item.discountedPrice * item.quantity,
       category: item.category,
     }));
 
-    const finalCustomerName = customerName || "Walk-in Customer";
-    const capitalizedCustomerName =
-      finalCustomerName === "Walk-in Customer"
-        ? finalCustomerName
-        : capitalizeCustomerName(finalCustomerName);
+    const capitalizedCustomerName = capitalizeCustomerName(customerName);
 
-    setPendingOrder({
+    const newPendingOrder = {
       items: orderItems,
       customerName: capitalizedCustomerName,
       customerEmail,
@@ -398,21 +441,74 @@ export default function CustomerOrdersPage() {
       orderNotes,
       totalItems,
       totalAmount,
-    });
+    };
 
+    setPendingOrder(newPendingOrder);
     setShowConfirmation(true);
   };
 
-  // Order confirmation with approval system
-  const handleConfirmOrder = async (paymentMethod = "cash") => {
-    if (!pendingOrder) return;
+  const navigateToProfile = () => {
+    setShowConfirmation(false);
+    navigate("/customer-profile");
+  };
+
+  // --- UPDATED CONFIRM ORDER LOGIC WITH STOCK DEDUCTION ---
+  const handleConfirmOrder = async (paymentMethod = "cash", dueDate = null) => {
+    console.log("✅ handleConfirmOrder called with payment:", paymentMethod);
+
+    if (!pendingOrder) {
+      console.error("❌ No pending order to confirm");
+      return;
+    }
 
     try {
-      console.log("🔄 Starting order placement process...");
-      console.log(`💰 Payment Method: ${paymentMethod}`);
-      console.log(`🚚 Delivery Method: ${pendingOrder.deliveryMethod}`);
+      // 1. Initialize Batch
+      const batch = writeBatch(db);
 
-      // Create order record with approval system
+      // 2. Prepare Stock Updates
+      const stockUpdates = [];
+      let hasStockIssue = false;
+
+      for (const item of pendingOrder.items) {
+        const productRef = doc(db, "products", item.id);
+        const currentProduct = products.find((p) => p.id === item.id);
+
+        if (!currentProduct) {
+          alert(`Product not found: ${item.name}`);
+          hasStockIssue = true;
+          break;
+        }
+
+        // Check if enough stock exists
+        if (currentProduct.stock < item.quantity) {
+          alert(
+            `Not enough stock for ${item.name}. Only ${currentProduct.stock} left.`
+          );
+          hasStockIssue = true;
+          break;
+        }
+
+        // Add update to batch: Decrement Stock, Increment Sold
+        batch.update(productRef, {
+          stock: (currentProduct.stock || 0) - item.quantity,
+          sold: (currentProduct.sold || 0) + item.quantity,
+        });
+
+        stockUpdates.push({
+          productId: item.id,
+          name: item.name,
+          quantityDeducted: item.quantity,
+        });
+      }
+
+      if (hasStockIssue) {
+        setShowConfirmation(false);
+        return; // Stop execution if stock validation fails
+      }
+
+      // 3. Prepare Order Data
+      const isCredit = paymentMethod === "credit";
+
       const orderData = {
         customerName: pendingOrder.customerName,
         customerNameLower: normalizeCustomerName(pendingOrder.customerName),
@@ -429,13 +525,12 @@ export default function CustomerOrdersPage() {
 
         // Payment info
         paymentMethod: paymentMethod,
-        paymentStatus: paymentMethod === "credit" ? "pending" : "paid",
-        paidAmount: paymentMethod === "credit" ? 0 : pendingOrder.totalAmount,
-        remainingBalance:
-          paymentMethod === "credit" ? pendingOrder.totalAmount : 0,
+        paymentStatus: isCredit ? "pending" : "paid",
+        paidAmount: isCredit ? 0 : pendingOrder.totalAmount,
+        remainingBalance: isCredit ? pendingOrder.totalAmount : 0,
 
-        // Order status tracking
-        status: ORDER_STATUS.PENDING, // Initial status: pending approval
+        // Order status
+        status: ORDER_STATUS.PENDING,
         statusHistory: [
           {
             status: ORDER_STATUS.PENDING,
@@ -447,28 +542,58 @@ export default function CustomerOrdersPage() {
         // Timestamps
         createdAt: new Date(),
         placedAt: new Date(),
-        estimatedDeliveryTime: null, // Will be set when approved
+        estimatedDeliveryTime: null,
 
         // Customer info
         isCustomerOrder: true,
         discountsApplied: customerDiscounts.length > 0,
+        userId: user?.uid || null,
+        userEmail: user?.email || "",
+        profileDataUsed: profileDataLoaded,
+        profileValidated: true,
       };
 
-      console.log("📦 Creating order with data:", orderData);
+      if (isCredit && dueDate) {
+        orderData.dueDate = new Date(dueDate);
+      } else {
+        orderData.dueDate = null;
+      }
 
-      // Add order to Firestore
-      const orderRef = await addDoc(collection(db, "orders"), orderData);
-      console.log("✅ Order created with ID:", orderRef.id);
+      if (!isCredit) {
+        let noteText = `Initial payment via ${paymentMethod}`;
+        if (paymentMethod === "cheque") {
+          noteText = "Cheque payment collected upon delivery/pickup";
+        }
 
-      // Update customer's order count if registered customer
-      if (pendingOrder.customerName !== "Walk-in Customer") {
+        orderData.paymentHistory = [
+          {
+            amount: pendingOrder.totalAmount,
+            paymentDate: new Date(),
+            paymentMethod: paymentMethod,
+            notes: noteText,
+            processedAt: new Date(),
+          },
+        ];
+      } else {
+        orderData.paymentHistory = [];
+      }
+
+      // 4. Add Order to Batch
+      const newOrderRef = doc(collection(db, "orders"));
+      batch.set(newOrderRef, orderData);
+
+      // 5. COMMIT THE BATCH
+      await batch.commit();
+
+      console.log("✅ Order created successfully with ID:", newOrderRef.id);
+
+      // 6. Handle Customer Record Update (Separate Step)
+      const updateCustomerRecord = async () => {
         try {
-          const normalizedName = normalizeCustomerName(
-            pendingOrder.customerName
-          );
+          const normalizedEmail = normalizeCustomerName(customerEmail);
           const customersQuery = query(
             collection(db, "customers"),
-            where("nameLower", "==", normalizedName)
+            where("email", "==", normalizedEmail)
           );
           const snapshot = await getDocs(customersQuery);
 
@@ -481,21 +606,33 @@ export default function CustomerOrdersPage() {
               totalSpent:
                 (customerData.totalSpent || 0) + pendingOrder.totalAmount,
               lastOrderDate: new Date(),
+              phone: customerPhone || customerData.phone || "",
+              address: customerAddress || customerData.address || "",
             });
-            console.log("✅ Customer record updated");
+          } else {
+            await addDoc(collection(db, "customers"), {
+              name: customerName,
+              nameLower: normalizeCustomerName(customerName),
+              email: customerEmail,
+              emailLower: normalizeCustomerName(customerEmail),
+              phone: customerPhone || "",
+              address: customerAddress || "",
+              totalOrders: 1,
+              totalSpent: pendingOrder.totalAmount,
+              lastOrderDate: new Date(),
+              createdAt: new Date(),
+              userId: user?.uid || null,
+              profileDataUsed: true,
+            });
           }
         } catch (error) {
           console.error("Error updating customer record:", error);
         }
-      }
+      };
 
-      // DO NOT update product stock yet - wait for approval
-      console.log("⚠️ Product stock will be updated after order approval");
+      await updateCustomerRecord();
 
-      // Show success message
-      console.log("🎉 Order placed successfully! Waiting for approval...");
-
-      // Close confirmation dialog and show success animation
+      // 7. Cleanup
       setShowConfirmation(false);
       setShowSuccessAnimation(true);
     } catch (err) {
@@ -505,17 +642,8 @@ export default function CustomerOrdersPage() {
     }
   };
 
-  // Handle when success animation completes
   const handleSuccessAnimationComplete = () => {
     setCart({});
-    setCustomerName("");
-    setCustomerEmail("");
-    setCustomerPhone("");
-    setCustomerAddress("");
-    setCustomerDiscounts([]);
-    setPendingOrder(null);
-    setOrderNotes("");
-    setDeliveryMethod("pickup");
     setShowSuccessAnimation(false);
     fetchProducts();
   };
@@ -525,7 +653,6 @@ export default function CustomerOrdersPage() {
     setPendingOrder(null);
   };
 
-  // Cancel entire order
   const handleCancelEntireOrder = () => {
     if (
       window.confirm(
@@ -533,21 +660,10 @@ export default function CustomerOrdersPage() {
       )
     ) {
       setCart({});
-      setCustomerName("");
-      setCustomerEmail("");
-      setCustomerPhone("");
-      setCustomerAddress("");
-      setCustomerDiscounts([]);
-      setOrderNotes("");
-      console.log("Order cancelled");
     }
   };
 
-  // Effects
-  useEffect(() => {
-    fetchProducts();
-  }, []);
-
+  // Effects for pending order updates
   useEffect(() => {
     if (showConfirmation) {
       const orderItems = products
@@ -587,31 +703,36 @@ export default function CustomerOrdersPage() {
     orderNotes,
   ]);
 
-  // Filter and sort products
+  // Filter and sort products logic
   const filteredAndSortedProducts = products
     .filter((p) => {
       const matchesSearch = p.name.toLowerCase().includes(searchTerm);
-
       const matchesCategory =
         !selectedCategory ||
         p.category === selectedCategory ||
         (!p.category && selectedCategory === "none");
 
+      // NEW: Filter by Product Type
+      const matchesProductType =
+        !selectedProductType || p.productType === selectedProductType;
+
       const matchesPackaging =
         !selectedPackagingType ||
         (p.packagingType || "single") === selectedPackagingType;
-
       const availableStock = StockConverter.getAvailableStock(p, products);
       const matchesStock = availableStock > 0;
 
       return (
-        matchesSearch && matchesCategory && matchesPackaging && matchesStock
+        matchesSearch &&
+        matchesCategory &&
+        matchesProductType && // Included in return
+        matchesPackaging &&
+        matchesStock
       );
     })
     .sort((a, b) => {
       let aValue = a[sortBy];
       let bValue = b[sortBy];
-
       if (sortBy === "price" || sortBy === "stock") {
         aValue = Number(aValue);
         bValue = Number(bValue);
@@ -619,7 +740,6 @@ export default function CustomerOrdersPage() {
         aValue = String(aValue).toLowerCase();
         bValue = String(bValue).toLowerCase();
       }
-
       if (sortOrder === "asc") {
         return aValue > bValue ? 1 : -1;
       } else {
@@ -629,59 +749,57 @@ export default function CustomerOrdersPage() {
 
   return (
     <div className="page-container">
-      <Sidebar />
+      <CustomerSidebar />
       <div className={`customer-orders-page ${isCollapsed ? "collapsed" : ""}`}>
-        <Header />
+        <CustomerHeader />
 
         <div className="orders-content">
           <div className="page-header">
             <h2>Customer Order</h2>
             <p>Browse products and place your order</p>
+
+            {profileDataLoaded &&
+              (!customerPhone ||
+                (deliveryMethod === "delivery" && !customerAddress)) && (
+                <div className="profile-status-banner info">
+                  <FontAwesomeIcon icon={faInfoCircle} />
+                  <div className="banner-content">
+                    <strong>Complete your profile for faster checkout</strong>
+                    <p>
+                      Add your phone number{" "}
+                      {deliveryMethod === "delivery" ? "and address" : ""} to
+                      save time.
+                    </p>
+                    <button
+                      className="update-profile-btn"
+                      onClick={navigateToProfile}
+                    >
+                      Go to Profile
+                    </button>
+                  </div>
+                </div>
+              )}
           </div>
 
-          {/* Customer Info Section */}
-          {customerName && (
-            <div className="customer-info-section">
-              <div className="customer-info-card">
-                <div className="customer-info-header">
-                  <FontAwesomeIcon icon={faUser} />
-                  <span className="customer-name">{customerName}</span>
-                  {customerInfo && (
-                    <span className="customer-badge">
-                      {customerInfo.totalOrders} orders | ₱
-                      {customerInfo.totalSpent.toFixed(2)} spent
-                    </span>
-                  )}
-                </div>
-
-                {customerDiscounts.length > 0 && (
-                  <div className="discounts-badge">
-                    <FontAwesomeIcon icon={faCheckCircle} />
-                    {customerDiscounts.filter((d) => d.active).length}{" "}
-                    discount(s) available
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Enhanced Search & Filters Section */}
           <div className="search-filters-section">
             <ProductSearch
               onSearch={handleSearch}
               categories={categories}
               selectedCategory={selectedCategory}
               selectedPackagingType={selectedPackagingType}
+              selectedProductType={selectedProductType} // Pass new prop
             />
 
-            {(searchTerm || selectedCategory || selectedPackagingType) && (
+            {(searchTerm ||
+              selectedCategory ||
+              selectedPackagingType ||
+              selectedProductType) && (
               <button className="clear-filters-btn" onClick={clearAllFilters}>
                 Clear Filters
               </button>
             )}
           </div>
 
-          {/* Simplified Controls Bar */}
           <div className="controls-bar">
             <div className="control-group">
               <label>
@@ -718,6 +836,9 @@ export default function CustomerOrdersPage() {
               {selectedCategory && (
                 <span className="filter-info">• {selectedCategory}</span>
               )}
+              {selectedProductType && (
+                <span className="filter-info">• {selectedProductType}</span>
+              )}
               {selectedPackagingType && (
                 <span className="filter-info">
                   •{" "}
@@ -741,7 +862,10 @@ export default function CustomerOrdersPage() {
               <div className="no-products">
                 <FontAwesomeIcon icon={faSearch} size="3x" />
                 <p>No products found matching your criteria</p>
-                {(searchTerm || selectedCategory || selectedPackagingType) && (
+                {(searchTerm ||
+                  selectedCategory ||
+                  selectedPackagingType ||
+                  selectedProductType) && (
                   <button
                     className="clear-filters-btn"
                     onClick={clearAllFilters}
@@ -826,7 +950,6 @@ export default function CustomerOrdersPage() {
                         </div>
                       </div>
 
-                      {/* Quantity Controls - Only show when product is selected */}
                       {isSelected && (
                         <div className="quantity-section">
                           <div className="quantity-controls">
@@ -884,7 +1007,7 @@ export default function CustomerOrdersPage() {
           </div>
         </div>
 
-        <FloatingCheckout
+        <CustomerFloatingCheckout
           totalItems={totalItems}
           totalAmount={totalAmount}
           cartItems={cartItems}
@@ -892,31 +1015,33 @@ export default function CustomerOrdersPage() {
           onCancelOrder={handleCancelEntireOrder}
           onQuantityChange={changeQuantity}
           onRemoveItem={removeFromCart}
-          customerName={customerName}
-          setCustomerName={setCustomerName}
-          isCustomerView={true}
         />
 
-        <OrderConfirmationDialog
-          isOpen={showConfirmation}
-          onConfirm={handleConfirmOrder}
-          onCancel={handleCancelOrderDialog}
-          orderDetails={pendingOrder?.items || []}
-          customerName={pendingOrder?.customerName}
-          customerEmail={pendingOrder?.customerEmail}
-          customerPhone={pendingOrder?.customerPhone}
-          customerAddress={pendingOrder?.customerAddress}
-          deliveryMethod={pendingOrder?.deliveryMethod}
-          orderNotes={pendingOrder?.orderNotes}
-          totalItems={pendingOrder?.totalItems || 0}
-          totalAmount={pendingOrder?.totalAmount || 0}
-          customerDiscounts={customerDiscounts}
-          onQuantityChange={handleDialogQuantityChange}
-          onRemoveItem={handleDialogRemoveItem}
-          isCustomerView={true}
-        />
+        {showConfirmation && (
+          <div className="dialog-overlay">
+            <OrderConfirmationDialog
+              isOpen={showConfirmation}
+              onConfirm={handleConfirmOrder}
+              onCancel={handleCancelOrderDialog}
+              orderDetails={pendingOrder?.items || []}
+              customerName={pendingOrder?.customerName}
+              customerEmail={pendingOrder?.customerEmail}
+              customerPhone={pendingOrder?.customerPhone}
+              customerAddress={pendingOrder?.customerAddress}
+              deliveryMethod={pendingOrder?.deliveryMethod}
+              orderNotes={pendingOrder?.orderNotes}
+              totalItems={pendingOrder?.totalItems || 0}
+              totalAmount={pendingOrder?.totalAmount || 0}
+              customerDiscounts={customerDiscounts}
+              onQuantityChange={handleDialogQuantityChange}
+              onRemoveItem={handleDialogRemoveItem}
+              isCustomerView={true}
+              profileDataLoaded={profileDataLoaded}
+              onEditProfile={navigateToProfile}
+            />
+          </div>
+        )}
 
-        {/* Success Animation */}
         <SuccessAnimation
           isVisible={showSuccessAnimation}
           onComplete={handleSuccessAnimationComplete}

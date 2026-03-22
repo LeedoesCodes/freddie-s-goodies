@@ -16,6 +16,7 @@
   --success-color: #38a169;
   --danger-color: #e53e3e;
   --warning-color: #d69e2e;
+  --info-color: #4299e1;
   --customer-color: #6b46c1;
 }
 
@@ -36,9 +37,11 @@
   --success-color: #48bb78;
   --danger-color: #f56565;
   --warning-color: #faf089;
+  --info-color: #63b3ed;
   --customer-color: #9f7aea;
 }
 
+// ===== PAGE STRUCTURE =====
 .page-container {
   display: flex;
   min-height: 100vh;
@@ -94,162 +97,80 @@
   }
 }
 
-// ===== CUSTOMER INFO SECTION =====
-.customer-info-section {
-  background: linear-gradient(135deg, var(--customer-color) 0%, #805ad5 100%);
-  border-radius: 12px;
-  padding: 1.5rem;
-  margin-bottom: 2rem;
-  box-shadow: 0 4px 20px rgba(107, 70, 193, 0.2);
-  color: white;
-  position: relative;
-  overflow: hidden;
+// ===== PROFILE COMPLETION BANNER =====
+.profile-status-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+  background: linear-gradient(135deg, #e6f7ff 0%, #f0f9ff 100%);
+  border: 1px solid var(--info-color);
+  border-left: 4px solid var(--info-color);
+  border-radius: 10px;
+  margin: 1.5rem 0;
   animation: slideInDown 0.6s ease-out;
+  box-shadow: 0 4px 15px rgba(66, 153, 225, 0.15);
 
-  &::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: linear-gradient(
-      45deg,
-      transparent 30%,
-      rgba(255, 255, 255, 0.1) 50%,
-      transparent 70%
-    );
-    animation: shimmer 3s infinite;
-  }
-
-  .customer-info-header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
+  &.info {
+    background: linear-gradient(135deg, #e6f7ff 0%, #f0f9ff 100%);
+    border-color: var(--info-color);
 
     svg {
-      font-size: 1.5rem;
-    }
-
-    h3 {
-      margin: 0;
-      font-size: 1.5rem;
-      font-weight: 600;
+      color: var(--info-color);
     }
   }
 
-  .customer-details {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-
-    .customer-input-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-
-      label {
-        font-weight: 600;
-        font-size: 0.9rem;
-        opacity: 0.9;
-      }
-
-      .customer-input {
-        padding: 0.75rem 1rem;
-        border: 2px solid rgba(255, 255, 255, 0.3);
-        border-radius: 8px;
-        font-size: 1rem;
-        background: rgba(255, 255, 255, 0.1);
-        color: white;
-        backdrop-filter: blur(10px);
-        transition: all 0.3s ease;
-        max-width: 400px;
-
-        &::placeholder {
-          color: rgba(255, 255, 255, 0.7);
-        }
-
-        &:focus {
-          outline: none;
-          border-color: rgba(255, 255, 255, 0.7);
-          background: rgba(255, 255, 255, 0.15);
-          box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
-        }
-      }
-    }
-
-    .customer-stats {
-      display: flex;
-      gap: 1rem;
-      flex-wrap: wrap;
-
-      .stat-card {
-        background: rgba(255, 255, 255, 0.15);
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 8px;
-        padding: 0.75rem 1.5rem;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        transition: all 0.3s ease;
-
-        &:hover {
-          transform: translateY(-2px);
-          background: rgba(255, 255, 255, 0.2);
-        }
-
-        .stat-label {
-          font-size: 0.8rem;
-          opacity: 0.9;
-          margin-bottom: 0.25rem;
-        }
-
-        .stat-value {
-          font-size: 1.25rem;
-          font-weight: 700;
-        }
-      }
-    }
+  svg {
+    font-size: 1.5rem;
+    margin-top: 0.25rem;
+    flex-shrink: 0;
   }
 
-  .customer-discounts {
-    margin-top: 1.5rem;
-    padding-top: 1.5rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.2);
+  .banner-content {
+    flex: 1;
 
-    h4 {
-      margin: 0 0 1rem 0;
+    strong {
+      display: block;
+      color: var(--text-primary);
       font-size: 1.1rem;
-      opacity: 0.9;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
     }
 
-    .discount-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
+    p {
+      margin: 0.5rem 0 1rem 0;
+      color: var(--text-secondary);
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+  }
 
-      .discount-tag {
-        background: rgba(255, 255, 255, 0.2);
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        border-radius: 20px;
-        padding: 0.4rem 0.8rem;
-        font-size: 0.8rem;
-        font-weight: 600;
-        backdrop-filter: blur(10px);
-        transition: all 0.3s ease;
+  .update-profile-btn {
+    background: var(--info-color);
+    color: white;
+    border: none;
+    padding: 0.75rem 1.5rem;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(66, 153, 225, 0.3);
 
-        &:hover {
-          background: rgba(255, 255, 255, 0.3);
-          transform: translateY(-1px);
-        }
-      }
+    &:hover {
+      background: var(--accent-hover);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(66, 153, 225, 0.4);
+    }
+
+    &:active {
+      transform: translateY(0);
     }
   }
 }
 
-// ===== ENHANCED SEARCH & FILTERS SECTION =====
+// ===== SEARCH & FILTERS SECTION =====
 .search-filters-section {
   width: 100%;
   max-width: 100%;
@@ -353,7 +274,7 @@
   }
 }
 
-// ===== ENHANCED CONTROLS BAR =====
+// ===== CONTROLS BAR =====
 .controls-bar {
   display: flex;
   justify-content: space-between;
@@ -406,15 +327,6 @@
         border-color: var(--accent-color);
       }
     }
-
-    .checkbox-label {
-      cursor: pointer;
-      color: var(--text-primary);
-
-      input {
-        margin-right: 0.5rem;
-      }
-    }
   }
 
   .cart-summary-mini {
@@ -455,6 +367,7 @@
   }
 }
 
+// ===== PRODUCTS GRID =====
 .products-grid {
   width: 100%;
   max-width: 100%;
@@ -764,6 +677,7 @@
   }
 }
 
+// ===== FLOATING CHECKOUT =====
 .floating-checkout {
   position: fixed;
   bottom: 0;
@@ -918,39 +832,29 @@
   }
 }
 
-// ==============================
-// DARK THEME OVERRIDES
-// ==============================
+// ===== DARK THEME OVERRIDES =====
 [data-theme="dark"] {
   .orders-content {
     background: var(--bg-primary);
 
-    .customer-info-section {
-      background: linear-gradient(
-        135deg,
-        var(--customer-color) 0%,
-        #805ad5 100%
-      );
+    .profile-status-banner.info {
+      background: linear-gradient(135deg, #1a365d 0%, #2a4365 100%);
+      border-color: var(--info-color);
 
-      .customer-input {
-        background: rgba(255, 255, 255, 0.1);
+      strong {
         color: white;
-
-        &::placeholder {
-          color: rgba(255, 255, 255, 0.7);
-        }
-
-        &:focus {
-          background: rgba(255, 255, 255, 0.15);
-        }
       }
 
-      .customer-stats .stat-card {
-        background: rgba(255, 255, 255, 0.1);
+      p {
+        color: #a0aec0;
       }
 
-      .discount-tags .discount-tag {
-        background: rgba(255, 255, 255, 0.15);
+      .update-profile-btn {
+        background: var(--info-color);
+
+        &:hover {
+          background: var(--accent-hover);
+        }
       }
     }
 
@@ -1211,9 +1115,7 @@
   }
 }
 
-// ==============================
-// ANIMATIONS
-// ==============================
+// ===== ANIMATIONS =====
 @keyframes slideInDown {
   from {
     opacity: 0;
@@ -1259,18 +1161,7 @@
   }
 }
 
-@keyframes shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-// ==============================
-// RESPONSIVE DESIGN
-// ==============================
+// ===== RESPONSIVE DESIGN =====
 @media (max-width: 768px) {
   .customer-orders-page {
     margin-left: 0 !important;
@@ -1292,27 +1183,6 @@
     padding: 1rem;
     padding-bottom: 2rem;
     width: 100%;
-
-    .customer-info-section {
-      padding: 1rem;
-
-      .customer-details {
-        .customer-input-group .customer-input {
-          max-width: 100%;
-          width: 100%;
-        }
-
-        .customer-stats {
-          flex-direction: column;
-          align-items: stretch;
-
-          .stat-card {
-            width: 100%;
-            align-items: flex-start;
-          }
-        }
-      }
-    }
 
     .search-filters-section {
       flex-direction: column;

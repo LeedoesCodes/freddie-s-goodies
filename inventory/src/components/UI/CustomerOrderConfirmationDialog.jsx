@@ -10,15 +10,18 @@ import {
   faTrash,
   faCreditCard,
   faMoneyBillWave,
-  faCalendarAlt,
-  faExclamationTriangle,
+  faUniversity,
+  faChevronDown,
   faUser,
-  faPhone,
-  faEnvelope,
-  faMapMarkerAlt,
   faTruck,
   faBoxOpen,
   faInfoCircle,
+  faEdit,
+  faExclamationCircle,
+  faWarning,
+  faClock,
+  faCalendarAlt,
+  faMoneyCheck, // Added for Cheque icon
 } from "@fortawesome/free-solid-svg-icons";
 import "../../styles/CustomerOrderConfirmationDialog.scss";
 
@@ -39,35 +42,45 @@ const CustomerOrderConfirmationDialog = ({
   onQuantityChange,
   onRemoveItem,
   isCustomerView = true,
+  profileDataLoaded = false,
+  onEditProfile,
 }) => {
   const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [dueDate, setDueDate] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [showCustomerInfo, setShowCustomerInfo] = useState(false);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   if (!isOpen) return null;
 
-  // Payment method options for customers
+  // --- UPDATED PAYMENT METHODS (Replaced GCash with Cheque) ---
   const paymentMethods = [
     {
       id: "cash",
       name: "Cash",
       icon: faMoneyBillWave,
       description: "Pay with cash upon delivery/pickup",
-      color: "#28a745",
+      color: "#28a745", // Green
     },
     {
-      id: "gcash",
-      name: "GCash",
-      icon: faCreditCard,
-      description: "Pay via GCash mobile payment",
-      color: "#007bff",
+      id: "cheque", // REPLACED GCASH
+      name: "Cheque",
+      icon: faMoneyCheck,
+      description: "Pay with cheque",
+      color: "#007bff", // Blue (Taking GCash's color slot)
     },
     {
       id: "bank_transfer",
       name: "Bank Transfer",
-      icon: faCreditCard,
+      icon: faUniversity,
       description: "Pay via bank transfer",
-      color: "#6f42c1",
+      color: "#6f42c1", // Purple
+    },
+    {
+      id: "credit",
+      name: "Credit / Pay Later",
+      icon: faClock,
+      description: "Pay later (Subject to approval)",
+      color: "#fd7e14", // Orange
     },
   ];
 
@@ -75,57 +88,99 @@ const CustomerOrderConfirmationDialog = ({
     (method) => method.id === paymentMethod
   );
 
-  // Calculate total savings from discounts
-  const calculateSavings = () => {
-    let savings = 0;
-    orderDetails.forEach((item) => {
-      if (item.discountedPrice < item.price) {
-        savings += (item.price - item.discountedPrice) * item.quantity;
-      }
-    });
-    return savings;
+  // Set Payment Method & Handle Default Due Date for Credit
+  const handlePaymentMethodChange = (methodId) => {
+    setPaymentMethod(methodId);
+    setIsDropdownOpen(false);
+
+    if (methodId === "credit" && !dueDate) {
+      const defaultDate = new Date();
+      defaultDate.setDate(defaultDate.getDate() + 30);
+      setDueDate(defaultDate.toISOString().split("T")[0]);
+    }
+
+    if (methodId !== "credit") {
+      setDueDate("");
+    }
   };
 
-  const totalSavings = calculateSavings();
+  const handleDueDateChange = (e) => {
+    setDueDate(e.target.value);
+  };
 
-  // Handle quantity changes
   const handleQuantityChange = (itemId, delta) => {
-    if (onQuantityChange) {
-      onQuantityChange(itemId, delta);
-    }
+    if (onQuantityChange) onQuantityChange(itemId, delta);
   };
 
-  // Handle remove item
   const handleRemoveItem = (itemId) => {
-    if (onRemoveItem) {
-      onRemoveItem(itemId);
-    }
+    if (onRemoveItem) onRemoveItem(itemId);
   };
 
-  // Handle order confirmation
-  const handleConfirmOrder = async () => {
-    if (isProcessing) return;
+  // --- VALIDATION LOGIC ---
+  const validateCustomerInfo = () => {
+    const errors = [];
+    const warnings = [];
 
-    // Validate required fields
     if (!customerName || customerName.trim() === "") {
-      alert("Please enter your name to place the order.");
-      return;
+      errors.push("Name is required");
+    }
+
+    if (!customerPhone || customerPhone.trim() === "") {
+      errors.push("Phone number is required to place an order");
+    } else if (!/^09\d{9}$/.test(customerPhone.replace(/\D/g, ""))) {
+      warnings.push(
+        "Please double-check your mobile number format (09XXXXXXXXX)"
+      );
     }
 
     if (deliveryMethod === "delivery") {
       if (!customerAddress || customerAddress.trim() === "") {
-        alert("Please provide a delivery address.");
-        return;
+        errors.push("Delivery address is required for delivery orders");
       }
-      if (!customerPhone || customerPhone.trim() === "") {
-        alert("Please provide a phone number for delivery.");
-        return;
-      }
+    }
+
+    return { errors, warnings };
+  };
+
+  const { errors, warnings } = validateCustomerInfo();
+
+  // Logic checks
+  const isDueDateInPast =
+    dueDate && new Date(dueDate) < new Date().setHours(0, 0, 0, 0);
+  const isDueDateRequired = paymentMethod === "credit" && !dueDate;
+
+  const hasCriticalErrors =
+    errors.length > 0 || isDueDateInPast || isDueDateRequired;
+
+  const deliveryFee = deliveryMethod === "delivery" ? 50 : 0;
+  const finalTotal = totalAmount + deliveryFee;
+
+  const handleConfirmWithPayment = async () => {
+    if (isProcessing) return;
+
+    const { errors: currentErrors } = validateCustomerInfo();
+
+    if (currentErrors.length > 0) {
+      alert(`Cannot place order:\n\n${currentErrors.join("\n")}`);
+      return;
+    }
+
+    if (paymentMethod === "credit" && !dueDate) {
+      alert("Please select a due date for the credit order.");
+      return;
+    }
+
+    if (paymentMethod === "credit" && isDueDateInPast) {
+      alert("Due date cannot be in the past.");
+      return;
     }
 
     setIsProcessing(true);
     try {
-      await onConfirm(paymentMethod);
+      await onConfirm(
+        paymentMethod,
+        paymentMethod === "credit" ? dueDate : null
+      );
     } catch (error) {
       console.error("Order confirmation error:", error);
       alert("Failed to place order. Please try again.");
@@ -134,16 +189,9 @@ const CustomerOrderConfirmationDialog = ({
     }
   };
 
-  // Check if delivery address is required
-  const isDeliveryAddressRequired =
-    deliveryMethod === "delivery" && !customerAddress;
-
-  // Check if phone is required for delivery
-  const isPhoneRequired = deliveryMethod === "delivery" && !customerPhone;
-
   return (
-    <div className="customer-confirmation-dialog-overlay">
-      <div className="customer-confirmation-dialog">
+    <div className="confirmation-dialog-overlay">
+      <div className="confirmation-dialog">
         <div className="dialog-header">
           <FontAwesomeIcon icon={faReceipt} className="header-icon" />
           <h2>Review Your Order</h2>
@@ -151,328 +199,321 @@ const CustomerOrderConfirmationDialog = ({
         </div>
 
         <div className="dialog-body">
-          {/* Customer Information */}
-          <div className="customer-info-section">
-            <div className="section-header">
-              <h3>
-                <FontAwesomeIcon icon={faUser} />
-                Customer Information
-              </h3>
-              <button
-                className="edit-info-btn"
-                onClick={() => setShowCustomerInfo(!showCustomerInfo)}
-              >
-                {showCustomerInfo ? "Hide Details" : "Show Details"}
-              </button>
-            </div>
-
-            <div className="customer-summary">
+          <div className="order-summary">
+            {/* Customer Info Section */}
+            <div className="customer-info">
               <div className="info-row">
-                <span className="label">Name:</span>
-                <span className="value">
-                  {customerName || "Please enter your name"}
+                <span className="label">Customer:</span>
+                <span className={`value ${!customerName ? "missing" : ""}`}>
+                  {customerName || "⚠️ Please enter your name"}
+                  {!customerName && (
+                    <span className="missing-badge">Required</span>
+                  )}
                 </span>
               </div>
+
               <div className="info-row">
-                <span className="label">Delivery:</span>
-                <span className={`delivery-method ${deliveryMethod}`}>
+                <span className="label">Delivery Method:</span>
+                <span className={`value delivery-method ${deliveryMethod}`}>
                   <FontAwesomeIcon
                     icon={deliveryMethod === "delivery" ? faTruck : faBoxOpen}
                   />
                   {deliveryMethod === "delivery" ? "Delivery" : "Pickup"}
                 </span>
               </div>
-            </div>
 
-            {showCustomerInfo && (
-              <div className="customer-details-expanded">
-                <div className="details-grid">
-                  {customerEmail && (
-                    <div className="detail-item">
-                      <FontAwesomeIcon icon={faEnvelope} />
-                      <span>{customerEmail}</span>
-                    </div>
+              <div className="info-row">
+                <span className="label">Phone:</span>
+                <span className={`value ${!customerPhone ? "missing" : ""}`}>
+                  {customerPhone || "⚠️ Phone number missing"}
+                  {!customerPhone && (
+                    <span className="missing-badge">Required</span>
                   )}
-                  {customerPhone && (
-                    <div className="detail-item">
-                      <FontAwesomeIcon icon={faPhone} />
-                      <span>{customerPhone}</span>
-                    </div>
-                  )}
-                  {customerAddress && deliveryMethod === "delivery" && (
-                    <div className="detail-item full-width">
-                      <FontAwesomeIcon icon={faMapMarkerAlt} />
-                      <span>{customerAddress}</span>
-                    </div>
-                  )}
-                </div>
-
-                {orderNotes && (
-                  <div className="order-notes">
-                    <FontAwesomeIcon icon={faInfoCircle} />
-                    <span>
-                      <strong>Notes:</strong> {orderNotes}
+                  {profileDataLoaded && customerPhone && (
+                    <span className="profile-badge" title="From your profile">
+                      <FontAwesomeIcon icon={faUser} />
                     </span>
-                  </div>
-                )}
-
-                {/* Validation messages */}
-                {isDeliveryAddressRequired && (
-                  <div className="validation-message error">
-                    <FontAwesomeIcon icon={faExclamationTriangle} />
-                    Delivery address is required for delivery orders
-                  </div>
-                )}
-                {isPhoneRequired && (
-                  <div className="validation-message error">
-                    <FontAwesomeIcon icon={faExclamationTriangle} />
-                    Phone number is required for delivery orders
-                  </div>
-                )}
-                {!customerName && (
-                  <div className="validation-message error">
-                    <FontAwesomeIcon icon={faExclamationTriangle} />
-                    Please enter your name to place the order
-                  </div>
-                )}
+                  )}
+                </span>
               </div>
-            )}
-          </div>
 
-          {/* Order Items */}
-          <div className="items-section">
-            <div className="section-header">
-              <h3>Order Items ({totalItems})</h3>
-              <span className="item-count">{orderDetails.length} products</span>
+              {deliveryMethod === "delivery" && (
+                <div className="info-row">
+                  <span className="label">Delivery Address:</span>
+                  <span
+                    className={`value address-value ${
+                      !customerAddress ? "missing" : ""
+                    }`}
+                  >
+                    {customerAddress || "⚠️ Address missing"}
+                    {!customerAddress && (
+                      <span className="missing-badge">Required</span>
+                    )}
+                    {profileDataLoaded && customerAddress && (
+                      <span className="profile-badge" title="From your profile">
+                        <FontAwesomeIcon icon={faUser} />
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {/* Validation Messages */}
+              {(errors.length > 0 || warnings.length > 0) && (
+                <div
+                  className={`validation-summary ${
+                    errors.length > 0 ? "error" : "warning"
+                  }`}
+                >
+                  <FontAwesomeIcon
+                    icon={errors.length > 0 ? faExclamationCircle : faWarning}
+                  />
+                  <div className="summary-content">
+                    <strong>
+                      {errors.length > 0 ? "Action Required:" : "Please note:"}
+                    </strong>
+                    <ul>
+                      {errors.map((error, index) => (
+                        <li key={`err-${index}`} className="error-item">
+                          {error}
+                        </li>
+                      ))}
+                      {warnings.map((warning, index) => (
+                        <li key={`warn-${index}`} className="warning-item">
+                          {warning}
+                        </li>
+                      ))}
+                    </ul>
+                    {errors.length > 0 && onEditProfile && (
+                      <button
+                        className="update-profile-btn"
+                        onClick={onEditProfile}
+                      >
+                        <FontAwesomeIcon icon={faEdit} /> Update Profile
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="items-list">
-              {orderDetails.map((item, index) => {
-                const hasDiscount = item.discountedPrice < item.price;
-                const itemSavings = hasDiscount
-                  ? (item.price - item.discountedPrice) * item.quantity
-                  : 0;
-
-                return (
+            {/* Items Section */}
+            <div className="items-section">
+              <h3>Order Items ({totalItems})</h3>
+              <div className="items-list">
+                {orderDetails.map((item, index) => (
                   <div key={item.id || index} className="order-item">
                     <div className="item-main-info">
-                      <div className="product-name-section">
-                        <span className="product-name">{item.name}</span>
-                        {item.category && (
-                          <span className="product-category">
-                            {item.category}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="price-section">
-                        {hasDiscount ? (
-                          <div className="discounted-price-info">
-                            <span className="original-price">
-                              ₱{item.price.toFixed(2)}
-                            </span>
-                            <span className="discounted-price">
-                              ₱{item.discountedPrice.toFixed(2)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="price">
-                            ₱{item.price.toFixed(2)}
-                          </span>
-                        )}
+                      <span className="product-name">{item.name}</span>
+                      <div className="price-info">
+                        <span className="price">
+                          ₱{item.discountedPrice.toFixed(2)}
+                        </span>
                       </div>
                     </div>
-
                     <div className="item-controls">
                       <div className="quantity-controls">
                         <button
                           className="quantity-btn minus"
                           onClick={() => handleQuantityChange(item.id, -1)}
                           disabled={item.quantity <= 1}
-                          title="Decrease quantity"
                         >
                           <FontAwesomeIcon icon={faMinus} />
                         </button>
-
                         <span className="quantity-display">
-                          {item.quantity}
+                          x{item.quantity}
                         </span>
-
                         <button
                           className="quantity-btn plus"
                           onClick={() => handleQuantityChange(item.id, 1)}
-                          title="Increase quantity"
                         >
                           <FontAwesomeIcon icon={faPlus} />
                         </button>
                       </div>
-
                       <div className="item-totals">
                         <span className="subtotal">
                           ₱{(item.discountedPrice * item.quantity).toFixed(2)}
                         </span>
-                        {itemSavings > 0 && (
-                          <span className="item-savings">
-                            Saved: ₱{itemSavings.toFixed(2)}
-                          </span>
-                        )}
                       </div>
-
                       <button
                         className="remove-btn"
                         onClick={() => handleRemoveItem(item.id)}
-                        title="Remove item from order"
                       >
                         <FontAwesomeIcon icon={faTrash} />
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-
-            {orderDetails.length === 0 && (
-              <div className="empty-order">
-                <p>Your cart is empty. Add some products to continue.</p>
-              </div>
-            )}
-          </div>
-
-          {/* Discounts Section */}
-          {customerDiscounts.length > 0 && totalSavings > 0 && (
-            <div className="discounts-section">
-              <h3>
-                <FontAwesomeIcon icon={faCheckCircle} />
-                Applied Discounts
-              </h3>
-              <div className="discounts-list">
-                {customerDiscounts
-                  .filter((d) => d.active)
-                  .map((discount, index) => (
-                    <div key={index} className="discount-item">
-                      <span className="discount-category">
-                        {discount.category}
-                      </span>
-                      <span className="discount-value">
-                        {discount.discountValue}
-                        {discount.discountType === "percentage" ? "%" : "₱"} OFF
-                      </span>
-                    </div>
-                  ))}
-              </div>
-              <div className="total-savings">
-                <span>Total Savings:</span>
-                <span className="savings-amount">
-                  ₱{totalSavings.toFixed(2)}
-                </span>
+                ))}
               </div>
             </div>
-          )}
 
-          {/* Payment Method Section */}
-          <div className="payment-section">
-            <h3>Payment Method</h3>
-            <div className="payment-methods-grid">
-              {paymentMethods.map((method) => (
-                <label
-                  key={method.id}
-                  className={`payment-method-option ${
-                    paymentMethod === method.id ? "selected" : ""
-                  }`}
+            {/* Payment Section */}
+            <div className="payment-section">
+              <h3>Payment Method</h3>
+              <div className="payment-dropdown-container">
+                <button
+                  className="payment-dropdown-trigger"
+                  onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                  type="button"
                 >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    value={method.id}
-                    checked={paymentMethod === method.id}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="payment-radio"
-                  />
-                  <div className="payment-content">
-                    <div className="payment-icon">
-                      <FontAwesomeIcon icon={method.icon} />
+                  <div className="selected-payment-method">
+                    <div className="payment-method-icon">
+                      <FontAwesomeIcon
+                        icon={selectedPaymentMethod.icon}
+                        style={{ color: selectedPaymentMethod.color }}
+                      />
                     </div>
-                    <div className="payment-info">
-                      <span className="payment-name">{method.name}</span>
-                      <span className="payment-description">
-                        {method.description}
+                    <div className="payment-method-info">
+                      <span className="payment-method-name">
+                        {selectedPaymentMethod.name}
+                      </span>
+                      <span className="payment-method-description">
+                        {selectedPaymentMethod.description}
                       </span>
                     </div>
-                    {paymentMethod === method.id && (
-                      <div className="payment-checkmark">
-                        <FontAwesomeIcon icon={faCheckCircle} />
-                      </div>
-                    )}
                   </div>
-                </label>
-              ))}
-            </div>
+                  <FontAwesomeIcon
+                    icon={faChevronDown}
+                    className={`dropdown-arrow ${isDropdownOpen ? "open" : ""}`}
+                  />
+                </button>
 
-            {paymentMethod === "cash" && (
-              <div className="payment-note">
-                <FontAwesomeIcon icon={faInfoCircle} />
-                <span>Please prepare exact amount for faster transaction</span>
+                {isDropdownOpen && (
+                  <div className="payment-dropdown-menu">
+                    {paymentMethods.map((method) => (
+                      <div
+                        key={method.id}
+                        className={`payment-dropdown-item ${
+                          paymentMethod === method.id ? "selected" : ""
+                        }`}
+                        onClick={() => handlePaymentMethodChange(method.id)}
+                      >
+                        <div className="payment-method-icon">
+                          <FontAwesomeIcon
+                            icon={method.icon}
+                            style={{ color: method.color }}
+                          />
+                        </div>
+                        <div className="payment-method-info">
+                          <span className="payment-method-name">
+                            {method.name}
+                          </span>
+                        </div>
+                        {paymentMethod === method.id && (
+                          <div
+                            className="payment-checkmark"
+                            style={{ color: method.color }}
+                          >
+                            ✓
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-            {paymentMethod === "gcash" && (
-              <div className="payment-note">
-                <FontAwesomeIcon icon={faInfoCircle} />
-                <span>
-                  GCash number: 0912 345 6789 (Please include order reference)
-                </span>
-              </div>
-            )}
-            {paymentMethod === "bank_transfer" && (
-              <div className="payment-note">
-                <FontAwesomeIcon icon={faInfoCircle} />
-                <span>
-                  Bank: BPI Account # 1234-5678-90 (Please send proof of
-                  payment)
-                </span>
-              </div>
-            )}
-          </div>
 
-          {/* Order Summary */}
-          <div className="order-summary-section">
-            <h3>Order Summary</h3>
-            <div className="summary-grid">
-              <div className="summary-row">
-                <span>Subtotal ({totalItems} items):</span>
-                <span>₱{totalAmount.toFixed(2)}</span>
-              </div>
-
-              {totalSavings > 0 && (
-                <div className="summary-row savings">
-                  <span>Discount Savings:</span>
-                  <span className="savings">-₱{totalSavings.toFixed(2)}</span>
+              {/* PAYMENT NOTES - CHEQUE REPLACES GCASH */}
+              {paymentMethod === "cheque" && (
+                <div
+                  className="payment-note"
+                  style={{
+                    background: "rgba(0, 123, 255, 0.1)",
+                    borderColor: "rgba(0, 123, 255, 0.3)",
+                    color: "#007bff",
+                  }}
+                >
+                  <FontAwesomeIcon icon={faMoneyCheck} />
+                  <span>
+                    Please ensure the cheque is prepared for collection upon
+                    delivery/pickup.
+                  </span>
                 </div>
               )}
 
+              {paymentMethod === "credit" && (
+                <div className="due-date-section" style={{ marginTop: "1rem" }}>
+                  <div
+                    className="form-group"
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <label
+                      htmlFor="dueDate"
+                      style={{
+                        fontWeight: 600,
+                        color: "var(--text-secondary)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faCalendarAlt} /> Preferred Due
+                      Date:
+                    </label>
+                    <input
+                      id="dueDate"
+                      type="date"
+                      value={dueDate}
+                      onChange={handleDueDateChange}
+                      min={new Date().toISOString().split("T")[0]}
+                      style={{
+                        padding: "0.75rem",
+                        borderRadius: "8px",
+                        border: isDueDateInPast
+                          ? "1px solid #dc3545"
+                          : "1px solid var(--border-color)",
+                        background: "var(--bg-secondary)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                    {isDueDateInPast && (
+                      <span style={{ color: "#dc3545", fontSize: "0.85rem" }}>
+                        Date cannot be in the past
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="payment-note"
+                    style={{
+                      background: "rgba(253, 126, 20, 0.1)",
+                      borderColor: "rgba(253, 126, 20, 0.3)",
+                      color: "#d97706",
+                      marginTop: "1rem",
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faClock} />
+                    <span>
+                      <strong>Note:</strong> Order will be marked as "Unpaid"
+                      pending approval.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === "bank_transfer" && (
+                <div className="payment-note bank_transfer">
+                  <FontAwesomeIcon icon={faUniversity} />
+                  <span>BPI: 1234-5678-90 (Send Proof)</span>
+                </div>
+              )}
+            </div>
+
+            <div className="totals-section">
               {deliveryMethod === "delivery" && (
-                <div className="summary-row">
+                <div className="total-row">
                   <span>Delivery Fee:</span>
                   <span>₱50.00</span>
                 </div>
               )}
-
-              <div className="summary-row grand-total">
+              <div className="total-row grand-total">
                 <span>Total Amount:</span>
-                <span className="total-amount">
-                  ₱
-                  {(
-                    totalAmount + (deliveryMethod === "delivery" ? 50 : 0)
-                  ).toFixed(2)}
-                </span>
+                <span>₱{finalTotal.toFixed(2)}</span>
               </div>
-            </div>
-
-            <div className="order-note">
-              <FontAwesomeIcon icon={faInfoCircle} />
-              <span>
-                Your order will be processed after approval. You will receive
-                updates via {customerEmail ? "email" : "SMS"}.
-              </span>
             </div>
           </div>
         </div>
@@ -483,50 +524,31 @@ const CustomerOrderConfirmationDialog = ({
             onClick={onCancel}
             disabled={isProcessing}
           >
-            <FontAwesomeIcon icon={faTimesCircle} />
-            Cancel
+            <FontAwesomeIcon icon={faTimesCircle} /> Cancel
           </button>
+
           <button
             className={`confirm-btn ${paymentMethod} ${
-              isProcessing ||
-              !customerName ||
-              isDeliveryAddressRequired ||
-              isPhoneRequired
-                ? "disabled"
-                : ""
+              isProcessing || hasCriticalErrors ? "disabled" : ""
             }`}
-            onClick={handleConfirmOrder}
+            onClick={handleConfirmWithPayment}
             disabled={
-              orderDetails.length === 0 ||
-              isProcessing ||
-              !customerName ||
-              isDeliveryAddressRequired ||
-              isPhoneRequired
+              orderDetails.length === 0 || isProcessing || hasCriticalErrors
             }
-            title={
-              !customerName
-                ? "Please enter your name"
-                : isDeliveryAddressRequired
-                ? "Delivery address is required"
-                : isPhoneRequired
-                ? "Phone number is required for delivery"
-                : "Place your order"
+            style={
+              paymentMethod === "credit"
+                ? { background: "linear-gradient(135deg, #fd7e14, #d97706)" }
+                : {}
             }
           >
             {isProcessing ? (
               <>
-                <div className="processing-spinner"></div>
-                Processing...
+                <div className="processing-spinner"></div>Processing...
               </>
             ) : (
               <>
                 <FontAwesomeIcon icon={faCheckCircle} />
-                Place Order
-                {deliveryMethod === "delivery" && (
-                  <span className="delivery-info">
-                    ({deliveryMethod === "delivery" ? "Delivery" : "Pickup"})
-                  </span>
-                )}
+                {hasCriticalErrors ? "Fix Errors to Order" : "Place Order"}
               </>
             )}
           </button>

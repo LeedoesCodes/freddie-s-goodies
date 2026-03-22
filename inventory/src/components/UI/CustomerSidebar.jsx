@@ -1,109 +1,154 @@
-// components/UI/CustomerHeader.jsx - FIXED NAVIGATION
-import React, { useContext } from "react";
-import { useNavigate } from "react-router-dom";
+// components/UI/CustomerSidebar.jsx - UPDATED WITH DASHBOARD LINK
+import React from "react";
+import { NavLink } from "react-router-dom";
+import "../../styles/sidebar.scss";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBars,
-  faUser,
-  faBell,
-  faSun,
-  faMoon,
-  faSignOutAlt,
+  faHome, // ADDED: Dashboard icon
+  faShoppingCart,
+  faHistory,
+  faTimes,
+  faCog,
+  // REMOVED: faUser (Profile icon)
 } from "@fortawesome/free-solid-svg-icons";
 import { useSidebar } from "../../context/SidebarContext.jsx";
-import { AuthContext } from "../../context/AuthContext.jsx";
-import { useTheme } from "../../context/ThemeContext.jsx";
-import ConfirmModal from "./ConfirmModal.jsx";
-import { useState } from "react";
 
-export default function CustomerHeader() {
-  const navigate = useNavigate();
-  const { toggleSidebar } = useSidebar();
-  const { user, logout } = useContext(AuthContext);
-  const { theme, toggleTheme } = useTheme();
-  const [showConfirm, setShowConfirm] = useState(null);
+export default function CustomerSidebar() {
+  const {
+    isCollapsed,
+    toggleSidebar,
+    isMobile,
+    isMobileSidebarOpen,
+    closeMobileSidebar,
+  } = useSidebar();
 
-  const handleProfileClick = () => {
-    console.log("🚀 CustomerHeader: Profile button clicked");
-    console.log("📝 Navigating to /customer-profile");
-
-    // IMPORTANT: Use navigate with replace: false
-    navigate("/customer-profile");
-  };
-
-  const handleLogoutClick = () => setShowConfirm("logout");
-  const confirmLogout = async () => {
-    await logout();
-    setShowConfirm(null);
-    navigate("/");
+  // Close sidebar when clicking on a link (mobile)
+  const handleNavClick = () => {
+    if (isMobile) {
+      closeMobileSidebar();
+    }
   };
 
   return (
     <>
-      <header className="header">
-        <div className="header-left">
+      {/* Mobile Overlay */}
+      {isMobileSidebarOpen && (
+        <div
+          className="sidebar-overlay"
+          onClick={closeMobileSidebar}
+          onKeyDown={(e) => e.key === "Escape" && closeMobileSidebar()}
+          tabIndex={-1}
+          role="button"
+          aria-label="Close sidebar"
+        />
+      )}
+
+      {/* Customer Sidebar */}
+      <div
+        className={`sidebar ${isCollapsed ? "collapsed" : ""} ${
+          isMobileSidebarOpen ? "mobile-open" : ""
+        }`}
+        role="navigation"
+        aria-label="Customer navigation"
+      >
+        <div className="sidebar-header">
           <button
-            className="sidebar-toggle"
+            className="toggle-btn"
             onClick={toggleSidebar}
-            aria-label="Toggle sidebar"
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             <FontAwesomeIcon icon={faBars} />
           </button>
-          <h1 className="header-title">Customer Portal</h1>
+
+          {/* Mobile Close Button */}
+          {isMobile && (
+            <button
+              className="mobile-close-btn"
+              onClick={closeMobileSidebar}
+              aria-label="Close sidebar"
+            >
+              <FontAwesomeIcon icon={faTimes} />
+            </button>
+          )}
         </div>
 
-        <div className="header-right">
-          {/* Theme Toggle */}
-          <button
-            className="theme-toggle"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${
-              theme === "light" ? "dark" : "light"
-            } mode`}
-          >
-            <FontAwesomeIcon icon={theme === "light" ? faMoon : faSun} />
-          </button>
+        <nav aria-label="Customer menu">
+          <ul className="menu">
+            {/* Dashboard - Home/Overview for customers */}
+            <li>
+              <NavLink
+                to="/customer-dashboard"
+                className={({ isActive }) =>
+                  isActive ? "nav-link active" : "nav-link"
+                }
+                onClick={(e) => {
+                  console.log("🏠 Clicked: Dashboard -> /customer-dashboard");
+                  handleNavClick();
+                }}
+              >
+                <FontAwesomeIcon icon={faHome} aria-hidden="true" />
+                <span className="menu-text">Dashboard</span>
+              </NavLink>
+            </li>
 
-          {/* Profile Button - SIMPLIFIED */}
-          <button
-            className="profile-btn"
-            onClick={handleProfileClick}
-            aria-label="View profile"
-          >
-            <div className="profile-avatar">
-              {user?.photoURL ? (
-                <img src={user.photoURL} alt="User avatar" />
-              ) : (
-                <FontAwesomeIcon icon={faUser} />
-              )}
-            </div>
-            <div className="profile-info">
-              <span className="profile-name">
-                {user?.displayName || user?.email?.split("@")[0] || "Customer"}
-              </span>
-              <span className="profile-role">Customer</span>
-            </div>
-          </button>
+            {/* Place Order - Goes to customer orders page */}
+            <li>
+              <NavLink
+                to="/customer-orders"
+                className={({ isActive }) =>
+                  isActive ? "nav-link active" : "nav-link"
+                }
+                onClick={(e) => {
+                  console.log("🟢 Clicked: Place Order -> /customer-orders");
+                  handleNavClick();
+                }}
+              >
+                <FontAwesomeIcon icon={faShoppingCart} aria-hidden="true" />
+                <span className="menu-text">Place Order</span>
+              </NavLink>
+            </li>
 
-          {/* Logout Button */}
-          <button
-            className="logout-btn"
-            onClick={handleLogoutClick}
-            aria-label="Logout"
-          >
-            <FontAwesomeIcon icon={faSignOutAlt} />
-          </button>
-        </div>
-      </header>
+            {/* My Orders - Goes to customer transaction history */}
+            <li>
+              <NavLink
+                to="/customer-transactions"
+                className={({ isActive }) =>
+                  isActive ? "nav-link active" : "nav-link"
+                }
+                onClick={(e) => {
+                  console.log(
+                    "🟣 Clicked: My Orders -> /customer-transactions"
+                  );
+                  handleNavClick();
+                }}
+              >
+                <FontAwesomeIcon icon={faHistory} aria-hidden="true" />
+                <span className="menu-text">My Orders</span>
+              </NavLink>
+            </li>
 
-      {/* Logout Confirmation Modal */}
-      {showConfirm === "logout" && (
-        <ConfirmModal
-          message="Are you sure you want to log out?"
-          onConfirm={confirmLogout}
-          onCancel={() => setShowConfirm(null)}
-        />
-      )}
+            {/* REMOVED: Profile section */}
+
+            {/* Settings - Goes to customer settings page */}
+            <li>
+              <NavLink
+                to="/customer-settings"
+                className={({ isActive }) =>
+                  isActive ? "nav-link active" : "nav-link"
+                }
+                onClick={(e) => {
+                  console.log("🔧 Clicked: Settings -> /customer-settings");
+                  handleNavClick();
+                }}
+              >
+                <FontAwesomeIcon icon={faCog} aria-hidden="true" />
+                <span className="menu-text">Settings</span>
+              </NavLink>
+            </li>
+          </ul>
+        </nav>
+      </div>
     </>
   );
 }

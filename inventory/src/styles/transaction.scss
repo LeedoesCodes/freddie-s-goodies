@@ -656,3 +656,291 @@
     padding: 0.6rem;
   }
 }
+// Add to your transaction.scss or create a new controls-bar.scss
+
+.controls-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  margin-bottom: 1.5rem;
+  border: 1px solid #e2e8f0;
+
+  .search-container {
+    position: relative;
+    flex: 1;
+    max-width: 400px;
+
+    .search-icon {
+      position: absolute;
+      left: 1rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #64748b;
+    }
+
+    input {
+      width: 100%;
+      padding: 0.75rem 1rem 0.75rem 2.5rem;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      transition: all 0.3s ease;
+
+      &:focus {
+        outline: none;
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+      }
+
+      &::placeholder {
+        color: #94a3b8;
+      }
+    }
+  }
+
+  .filter-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      background: #f8fafc;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+
+      svg {
+        color: #64748b;
+        font-size: 0.9rem;
+      }
+
+      .control-select {
+        border: none;
+        background: transparent;
+        font-size: 0.9rem;
+        color: #2d3748;
+        cursor: pointer;
+        padding: 0.25rem;
+
+        &:focus {
+          outline: none;
+        }
+
+        option {
+          background: white;
+          color: #2d3748;
+        }
+      }
+    }
+
+    // Pending Bad Order Review Button
+    .btn-review-pending {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.75rem 1.25rem;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+
+      &:hover {
+        background: linear-gradient(135deg, #d97706, #b45309);
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
+      }
+
+      &:active {
+        transform: translateY(0);
+      }
+
+      &::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -100%;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(255, 255, 255, 0.2),
+          transparent
+        );
+        transition: left 0.5s;
+      }
+
+      &:hover::before {
+        left: 100%;
+      }
+
+      .bad-order-badge {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+
+        svg {
+          font-size: 1rem;
+        }
+
+        .badge-count {
+          position: absolute;
+          top: -8px;
+          right: -8px;
+          background: #ef4444;
+          color: white;
+          font-size: 0.7rem;
+          font-weight: bold;
+          min-width: 18px;
+          height: 18px;
+          border-radius: 9px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0 4px;
+          border: 2px solid white;
+          animation: pulse 2s infinite;
+        }
+      }
+
+      .btn-text {
+        white-space: nowrap;
+      }
+
+      &:last-child {
+        margin-left: auto;
+      }
+    }
+  }
+}
+
+// Animation for badge pulse
+@keyframes pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+  70% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+// Responsive Design
+@media (max-width: 1024px) {
+  .controls-bar {
+    flex-direction: column;
+    gap: 1rem;
+
+    .search-container {
+      max-width: 100%;
+      width: 100%;
+    }
+
+    .filter-controls {
+      width: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+
+      .btn-review-pending {
+        margin-left: auto;
+      }
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .controls-bar {
+    .filter-controls {
+      flex-direction: column;
+      align-items: stretch;
+
+      .filter-group {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .btn-review-pending {
+        width: 100%;
+        margin-left: 0;
+        justify-content: center;
+      }
+    }
+  }
+}
+
+// Dark Theme Support
+[data-theme="dark"] {
+  .controls-bar {
+    background: #2d3748;
+    border-color: #4a5568;
+
+    .search-container {
+      .search-icon {
+        color: #94a3b8;
+      }
+
+      input {
+        background: #4a5568;
+        border-color: #4a5568;
+        color: #f7fafc;
+
+        &:focus {
+          border-color: #3b82f6;
+        }
+
+        &::placeholder {
+          color: #94a3b8;
+        }
+      }
+    }
+
+    .filter-controls {
+      .filter-group {
+        background: #4a5568;
+        border-color: #4a5568;
+
+        svg {
+          color: #cbd5e0;
+        }
+
+        .control-select {
+          color: #f7fafc;
+
+          option {
+            background: #2d3748;
+            color: #f7fafc;
+          }
+        }
+      }
+
+      .btn-review-pending {
+        background: linear-gradient(135deg, #d97706, #b45309);
+
+        &:hover {
+          background: linear-gradient(135deg, #b45309, #92400e);
+        }
+      }
+    }
+  }
+}

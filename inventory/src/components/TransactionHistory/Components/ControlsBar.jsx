@@ -1,3 +1,4 @@
+// ControlsBar.jsx - FULL UPDATED VERSION
 import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -5,6 +6,8 @@ import {
   faFilter,
   faSort,
   faCreditCard,
+  faEye,
+  faExclamationTriangle,
 } from "@fortawesome/free-solid-svg-icons";
 
 const ControlsBar = ({
@@ -18,6 +21,8 @@ const ControlsBar = ({
   setSortBy,
   sortOrder,
   setSortOrder,
+  pendingBadOrderCount,
+  onReviewBadOrders,
 }) => {
   return (
     <div className="controls-bar">
@@ -87,6 +92,29 @@ const ControlsBar = ({
             <option value="asc">Ascending</option>
           </select>
         </div>
+
+        {/* Pending Bad Order Review Button - ALWAYS SHOW FOR TESTING */}
+        <button
+          className="btn-review-pending"
+          onClick={onReviewBadOrders || (() => alert("Review button clicked!"))}
+          style={{
+            opacity: pendingBadOrderCount > 0 ? 1 : 0.7,
+            cursor: pendingBadOrderCount > 0 ? "pointer" : "default",
+          }}
+        >
+          <div className="bad-order-badge">
+            <FontAwesomeIcon icon={faExclamationTriangle} />
+            {pendingBadOrderCount > 0 && (
+              <span className="badge-count">{pendingBadOrderCount}</span>
+            )}
+          </div>
+          <span className="btn-text">
+            {pendingBadOrderCount > 0
+              ? "Review Bad Orders"
+              : "No Pending Reviews"}
+          </span>
+          <FontAwesomeIcon icon={faEye} />
+        </button>
       </div>
     </div>
   );
